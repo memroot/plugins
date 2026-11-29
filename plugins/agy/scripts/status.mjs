@@ -381,7 +381,7 @@ var selected = currentSelection();
 process.stdout.write(
   `${JSON.stringify({
     plugin: "memroot",
-    version: "0.25.1",
+    version: "0.25.2",
     agent: "agy",
     connection: "not_checked",
     capabilities: {

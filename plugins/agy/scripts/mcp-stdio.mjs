@@ -23488,7 +23488,7 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.25.1"} project`;
+  return `npx -y memroot@${"0.25.2"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
@@ -41661,7 +41661,7 @@ function boundedFetch(endpoint, shutdown2) {
 async function connectAgyMcp(apiBase, broker, signal2) {
   const endpoint = new URL(`${apiBase}/mcp`);
   const client = new Client(
-    { name: "Memroot Antigravity adapter", version: "0.25.1" },
+    { name: "Memroot Antigravity adapter", version: "0.25.2" },
     {
       capabilities: {},
       supportedProtocolVersions: ["2025-11-25"],
@@ -41840,7 +41840,7 @@ var handle = serveStdio(
       }
       const instructions = remote.getInstructions();
       const server = new Server(
-        { name: "memroot", version: "0.25.1" },
+        { name: "memroot", version: "0.25.2" },
         {
           capabilities: { tools: {} },
           ...instructions ? { instructions } : {}
@@ -41994,7 +41994,7 @@ var handle = serveStdio(
               ...params,
               arguments: withClientVersion(
                 { ...params.arguments, project_id: projectId },
-                strictClientVersion("0.25.1")
+                strictClientVersion("0.25.2")
               )
             };
           }
