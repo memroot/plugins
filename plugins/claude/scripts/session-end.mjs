@@ -3,6 +3,37 @@
 // src/capture/hooks/session-end.ts
 import { writeSync as writeSync2 } from "node:fs";
 
+// src/platform/paths.ts
+import nodePath from "node:path";
+function windows(api) {
+  return api.sep === "\\";
+}
+function comparable(path, api) {
+  return windows(api) ? windowsSpelling(path).toLowerCase() : path;
+}
+function windowsSpelling(path) {
+  const unified = path.replaceAll("/", "\\");
+  if (/^\\\\\?\\unc\\/iu.test(unified))
+    return `\\\\${unified.slice("\\\\?\\UNC\\".length)}`;
+  if (unified.startsWith("\\\\?\\")) return unified.slice("\\\\?\\".length);
+  return unified;
+}
+function isFullyQualified(path, api = nodePath) {
+  if (!windows(api)) return path.startsWith("/");
+  return /^[A-Za-z]:[\\/]/u.test(path) || /^[\\/]{2}[^\\/]/u.test(path);
+}
+function isBelow(path, root, api = nodePath) {
+  if (!root) return false;
+  return comparable(path, api).startsWith(comparable(`${root}${api.sep}`, api));
+}
+function cleanAbsolutePath(path, api = nodePath) {
+  const candidate = windows(api) ? path.replaceAll("/", "\\") : path;
+  return isFullyQualified(candidate, api) && !pathSegments(candidate, api).includes("..") && api.normalize(candidate) === candidate ? candidate : void 0;
+}
+function pathSegments(path, api = nodePath) {
+  return path.split(windows(api) ? /[\\/]/u : "/");
+}
+
 // src/hooks/shared/envelope.ts
 var MAX_ENVELOPE_BYTES = 64 * 1024;
 var MAX_CAPTURE_ENVELOPE_BYTES = 1024 * 1024;
@@ -79,7 +110,7 @@ function normalizeCaptureEvent(agent2, trigger, record) {
   const cwd = string(record, "cwd", "workspaceRoot");
   const rawTranscript = "transcript_path" in record ? record.transcript_path : record.transcriptPath;
   if (!sessionId || !SESSION_ID.test(sessionId)) return void 0;
-  if (!cwd?.startsWith("/") || cwd.length > 4096 || cwd.includes("\0"))
+  if (!cwd || !isFullyQualified(cwd) || cwd.length > 4096 || cwd.includes("\0"))
     return void 0;
   let transcriptPath;
   if (typeof rawTranscript === "string" && rawTranscript.length > 0)
@@ -144,13 +175,13 @@ function transcriptRoots(agent2) {
   ];
 }
 function transcriptPathAllowed(agent2, path) {
-  if (!isAbsolute(path) || path.length > 4096 || path.includes("\0") || path.split("/").includes("..") || normalize(path) !== path)
+  if (path.length > 4096 || path.includes("\0") || cleanAbsolutePath(path) === void 0)
     return false;
   if (agent2 !== "grok" && !path.endsWith(".jsonl")) return false;
   return transcriptRoots(agent2).some((root) => {
-    if (path.startsWith(`${root}/`)) return true;
+    if (isBelow(path, root)) return true;
     try {
-      return path.startsWith(`${realpathSync(root)}/`);
+      return isBelow(path, realpathSync(root));
     } catch {
       return false;
     }
@@ -204,12 +235,38 @@ import {
   mkdirSync as mkdirSync2,
   openSync as openSync2,
   readFileSync as readFileSync2,
-  renameSync as renameSync2,
   rmSync as rmSync2,
   writeFileSync as writeFileSync2,
   writeSync
 } from "node:fs";
 import { dirname as dirname2, join as join3 } from "node:path";
+
+// src/platform/rename.ts
+import { renameSync } from "node:fs";
+var TRANSIENT = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function renameRetryDelays(platform, synchronous) {
+  if (platform !== "win32") return [];
+  return synchronous ? [10, 20, 40, 80, 160, 320] : [10, 20, 40, 80, 160, 320, 640, 1280, 1280];
+}
+function retryDelay(error, attempt, delays) {
+  const code = error?.code;
+  return code && TRANSIENT.has(code) ? delays[attempt] : void 0;
+}
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function replaceFileSync(from, to) {
+  const delays = renameRetryDelays(process.platform, true);
+  for (let attempt = 0; ; attempt++)
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const delay = retryDelay(error, attempt, delays);
+      if (delay === void 0) throw error;
+      pause(delay);
+    }
+}
 
 // src/state/paths.ts
 import { randomBytes } from "node:crypto";
@@ -223,7 +280,6 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync
 } from "node:fs";
@@ -268,12 +324,11 @@ function assertRealDirectory(path) {
 function ensurePrivateDir(path, boundary, checkRoot = false) {
   const target2 = normalize2(path);
   const root = normalize2(boundary);
-  if (target2 !== root && !target2.startsWith(`${root}/`))
-    throw new UnsafePathError();
+  if (target2 !== root && !isBelow(target2, root)) throw new UnsafePathError();
   mkdirSync(target2, { recursive: true, mode: 448 });
   let current = target2;
   for (; ; ) {
-    if (current === root) {
+    if (!isBelow(current, root)) {
       if (checkRoot) assertRealDirectory(current);
       break;
     }
@@ -321,7 +376,7 @@ function writePrivateFileAtomic(path, content, mode) {
   try {
     writeFileSync(temporary, content, { flag: "wx", mode: 384 });
     if (mode !== void 0) chmodSync(temporary, mode);
-    renameSync(temporary, path);
+    replaceFileSync(temporary, path);
   } finally {
     rmSync(temporary, { force: true });
   }
@@ -355,7 +410,7 @@ function captureAgreementPath() {
 var LOCK_STALE_MS = 5e3;
 var LOCK_TRIES = 40;
 var TMP_STALE_MS = 6e4;
-function pause(ms) {
+function pause2(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 function withConfigLock(fileName, update) {
@@ -377,7 +432,7 @@ function withConfigLock(fileName, update) {
           rmSync2(lock, { recursive: true, force: true });
       } catch {
       }
-      pause(25);
+      pause2(25);
     }
   }
   try {
@@ -417,15 +472,7 @@ function persistConfigJson(fileName, value) {
     } finally {
       closeSync2(fd);
     }
-    for (let attempt = 0; ; attempt++)
-      try {
-        renameSync2(temporary, path);
-        break;
-      } catch (error) {
-        const code = error.code;
-        if (attempt >= 5 || code !== "EPERM" && code !== "EBUSY") throw error;
-        pause(20);
-      }
+    replaceFileSync(temporary, path);
   } finally {
     rmSync2(temporary, { force: true });
   }
@@ -433,7 +480,7 @@ function persistConfigJson(fileName, value) {
 
 // src/project/selection.ts
 import { randomUUID } from "node:crypto";
-import { lstatSync as lstatSync3, renameSync as renameSync3 } from "node:fs";
+import { lstatSync as lstatSync3, renameSync as renameSync2 } from "node:fs";
 import { join as join4 } from "node:path";
 var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
@@ -540,7 +587,7 @@ function migrateLegacyDefaults() {
       } catch {
       }
       if (adopted > 0) persist(store);
-      renameSync3(legacy, `${legacy}.migrated`);
+      renameSync2(legacy, `${legacy}.migrated`);
       return true;
     });
   } catch {
@@ -950,7 +997,7 @@ function parseJob(value) {
     return void 0;
   const job = value;
   const optionalTime = (field) => field === null || typeof field === "string" && !Number.isNaN(Date.parse(field));
-  if (job.schemaVersion !== 1 || typeof job.jobId !== "string" || !JOB_ID.test(job.jobId) || !CAPTURE_AGENTS.includes(job.agent) || !job.jobId.startsWith(`${job.agent}-`) || typeof job.sessionId !== "string" || !/^(?!\.+$)[A-Za-z0-9._:-]{1,128}$/.test(job.sessionId) || typeof job.sessionRef !== "string" || !HEX64.test(job.sessionRef) || job.jobId !== `${job.agent}-${job.sessionRef.slice(0, 32)}` || !(job.transcriptPath === null || typeof job.transcriptPath === "string") || typeof job.cwd !== "string" || !job.cwd.startsWith("/") || typeof job.reason !== "string" || !optionalTime(job.endedAt) || job.endedAt === null || !optionalTime(job.createdAt) || job.createdAt === null || !JOB_STATES.includes(job.state) || typeof job.attempts !== "number" || !Number.isInteger(job.attempts) || job.attempts < 0 || !optionalTime(job.nextAttemptAt) || !(job.lastError === null || typeof job.lastError === "string"))
+  if (job.schemaVersion !== 1 || typeof job.jobId !== "string" || !JOB_ID.test(job.jobId) || !CAPTURE_AGENTS.includes(job.agent) || !job.jobId.startsWith(`${job.agent}-`) || typeof job.sessionId !== "string" || !/^(?!\.+$)[A-Za-z0-9._:-]{1,128}$/.test(job.sessionId) || typeof job.sessionRef !== "string" || !HEX64.test(job.sessionRef) || job.jobId !== `${job.agent}-${job.sessionRef.slice(0, 32)}` || !(job.transcriptPath === null || typeof job.transcriptPath === "string") || typeof job.cwd !== "string" || !isFullyQualified(job.cwd) || typeof job.reason !== "string" || !optionalTime(job.endedAt) || job.endedAt === null || !optionalTime(job.createdAt) || job.createdAt === null || !JOB_STATES.includes(job.state) || typeof job.attempts !== "number" || !Number.isInteger(job.attempts) || job.attempts < 0 || !optionalTime(job.nextAttemptAt) || !(job.lastError === null || typeof job.lastError === "string"))
     return void 0;
   if (job.triggerRef !== void 0 && (typeof job.triggerRef !== "string" || !HEX64.test(job.triggerRef)))
     return void 0;
@@ -1057,7 +1104,7 @@ function enqueueFromHook(input) {
 
 // src/capture/hooks/debounce.ts
 import { lstatSync as lstatSync5 } from "node:fs";
-import { join as join7 } from "node:path";
+import { basename as basename2, join as join7 } from "node:path";
 var TURN_END_EVERY = 8;
 var TURN_END_AFTER_MS = 20 * 60 * 1e3;
 var IDLE_AFTER_MS = 5 * 60 * 1e3;
@@ -1119,7 +1166,7 @@ function noteTrigger(agent2, sessionId, trigger, now = Date.now()) {
 `);
   if (!prior)
     try {
-      cleanup(stateSubdir("triggers"), path.split("/").pop() ?? "");
+      cleanup(stateSubdir("triggers"), basename2(path));
     } catch {
     }
   return deferredIdle ? "idle_prompt" : capture;
@@ -1200,6 +1247,7 @@ function spawnWorker() {
     const child = spawn(process.execPath, [worker], {
       detached: true,
       stdio: "ignore",
+      windowsHide: true,
       env: { ...process.env, MEMROOT_CAPTURE_WORKER: "1" }
     });
     child.on("error", () => {

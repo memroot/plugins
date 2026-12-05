@@ -43,12 +43,38 @@ import {
   mkdirSync as mkdirSync2,
   openSync as openSync2,
   readFileSync as readFileSync2,
-  renameSync as renameSync2,
   rmSync as rmSync2,
   writeFileSync as writeFileSync2,
   writeSync
 } from "node:fs";
 import { dirname as dirname2, join as join2 } from "node:path";
+
+// src/platform/rename.ts
+import { renameSync } from "node:fs";
+var TRANSIENT = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function renameRetryDelays(platform, synchronous) {
+  if (platform !== "win32") return [];
+  return synchronous ? [10, 20, 40, 80, 160, 320] : [10, 20, 40, 80, 160, 320, 640, 1280, 1280];
+}
+function retryDelay(error, attempt, delays) {
+  const code = error?.code;
+  return code && TRANSIENT.has(code) ? delays[attempt] : void 0;
+}
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function replaceFileSync(from, to) {
+  const delays = renameRetryDelays(process.platform, true);
+  for (let attempt = 0; ; attempt++)
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const delay = retryDelay(error, attempt, delays);
+      if (delay === void 0) throw error;
+      pause(delay);
+    }
+}
 
 // src/state/paths.ts
 import { randomBytes } from "node:crypto";
@@ -62,12 +88,33 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize } from "node:path";
+
+// src/platform/paths.ts
+import nodePath from "node:path";
+function windows(api) {
+  return api.sep === "\\";
+}
+function comparable(path, api) {
+  return windows(api) ? windowsSpelling(path).toLowerCase() : path;
+}
+function windowsSpelling(path) {
+  const unified = path.replaceAll("/", "\\");
+  if (/^\\\\\?\\unc\\/iu.test(unified))
+    return `\\\\${unified.slice("\\\\?\\UNC\\".length)}`;
+  if (unified.startsWith("\\\\?\\")) return unified.slice("\\\\?\\".length);
+  return unified;
+}
+function isBelow(path, root, api = nodePath) {
+  if (!root) return false;
+  return comparable(path, api).startsWith(comparable(`${root}${api.sep}`, api));
+}
+
+// src/state/paths.ts
 var UnsafePathError = class extends Error {
   constructor(code = "UNSAFE_PATH") {
     super(`${code}: refusing an unexpected file type or symbolic link.`);
@@ -104,12 +151,11 @@ function assertRealDirectory(path) {
 function ensurePrivateDir(path, boundary, checkRoot = false) {
   const target = normalize(path);
   const root = normalize(boundary);
-  if (target !== root && !target.startsWith(`${root}/`))
-    throw new UnsafePathError();
+  if (target !== root && !isBelow(target, root)) throw new UnsafePathError();
   mkdirSync(target, { recursive: true, mode: 448 });
   let current = target;
   for (; ; ) {
-    if (current === root) {
+    if (!isBelow(current, root)) {
       if (checkRoot) assertRealDirectory(current);
       break;
     }
@@ -157,7 +203,7 @@ function writePrivateFileAtomic(path, content, mode2) {
   try {
     writeFileSync(temporary, content, { flag: "wx", mode: 384 });
     if (mode2 !== void 0) chmodSync(temporary, mode2);
-    renameSync(temporary, path);
+    replaceFileSync(temporary, path);
   } finally {
     rmSync(temporary, { force: true });
   }
@@ -188,7 +234,7 @@ function listFiles(path) {
 var LOCK_STALE_MS = 5e3;
 var LOCK_TRIES = 40;
 var TMP_STALE_MS = 6e4;
-function pause(ms) {
+function pause2(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 function withConfigLock(fileName2, update) {
@@ -210,7 +256,7 @@ function withConfigLock(fileName2, update) {
           rmSync2(lock, { recursive: true, force: true });
       } catch {
       }
-      pause(25);
+      pause2(25);
     }
   }
   try {
@@ -250,15 +296,7 @@ function persistConfigJson(fileName2, value) {
     } finally {
       closeSync2(fd);
     }
-    for (let attempt = 0; ; attempt++)
-      try {
-        renameSync2(temporary, path);
-        break;
-      } catch (error) {
-        const code = error.code;
-        if (attempt >= 5 || code !== "EPERM" && code !== "EBUSY") throw error;
-        pause(20);
-      }
+    replaceFileSync(temporary, path);
   } finally {
     rmSync2(temporary, { force: true });
   }
@@ -266,7 +304,7 @@ function persistConfigJson(fileName2, value) {
 
 // src/project/selection.ts
 import { randomUUID } from "node:crypto";
-import { lstatSync as lstatSync3, renameSync as renameSync3 } from "node:fs";
+import { lstatSync as lstatSync3, renameSync as renameSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
@@ -373,7 +411,7 @@ function migrateLegacyDefaults() {
       } catch {
       }
       if (adopted > 0) persist(store);
-      renameSync3(legacy, `${legacy}.migrated`);
+      renameSync2(legacy, `${legacy}.migrated`);
       return true;
     });
   } catch {

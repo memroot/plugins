@@ -33,6 +33,34 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
+// ../../node_modules/.pnpm/shebang-regex@3.0.0/node_modules/shebang-regex/index.js
+var require_shebang_regex = __commonJS({
+  "../../node_modules/.pnpm/shebang-regex@3.0.0/node_modules/shebang-regex/index.js"(exports, module) {
+    "use strict";
+    module.exports = /^#!(.*)/;
+  }
+});
+
+// ../../node_modules/.pnpm/shebang-command@2.0.0/node_modules/shebang-command/index.js
+var require_shebang_command = __commonJS({
+  "../../node_modules/.pnpm/shebang-command@2.0.0/node_modules/shebang-command/index.js"(exports, module) {
+    "use strict";
+    var shebangRegex = require_shebang_regex();
+    module.exports = (string4 = "") => {
+      const match2 = string4.match(shebangRegex);
+      if (!match2) {
+        return null;
+      }
+      const [path3, argument] = match2[0].replace(/#! ?/, "").split(" ");
+      const binary = path3.split("/").pop();
+      if (binary === "env") {
+        return argument;
+      }
+      return argument ? `${binary} ${argument}` : binary;
+    };
+  }
+});
+
 // ../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/internal/debug.js
 var require_debug = __commonJS({
   "../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/internal/debug.js"(exports, module) {
@@ -542,7 +570,7 @@ var require_parse = __commonJS({
   "../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/functions/parse.js"(exports, module) {
     "use strict";
     var SemVer = require_semver();
-    var parse3 = (version3, options, throwErrors = false) => {
+    var parse4 = (version3, options, throwErrors = false) => {
       if (version3 instanceof SemVer) {
         return version3;
       }
@@ -555,7 +583,7 @@ var require_parse = __commonJS({
         throw er;
       }
     };
-    module.exports = parse3;
+    module.exports = parse4;
   }
 });
 
@@ -563,9 +591,9 @@ var require_parse = __commonJS({
 var require_valid = __commonJS({
   "../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/functions/valid.js"(exports, module) {
     "use strict";
-    var parse3 = require_parse();
+    var parse4 = require_parse();
     var valid3 = (version3, options) => {
-      const v = parse3(version3, options);
+      const v = parse4(version3, options);
       return v ? v.version : null;
     };
     module.exports = valid3;
@@ -574,8 +602,8 @@ var require_valid = __commonJS({
 
 // src/project/command.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
-import { existsSync as existsSync3, lstatSync as lstatSync7, rmSync as rmSync5, statSync } from "node:fs";
-import { join as join14, normalize as normalize3, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync3, lstatSync as lstatSync8, rmSync as rmSync5, statSync } from "node:fs";
+import { join as join15, normalize as normalize3, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
 
 // ../../packages/contracts/src/invisible-text-v1.ts
@@ -608,10 +636,10 @@ function isLoopbackHostname(hostname) {
 }
 function isAllowedApiBase(value) {
   try {
-    const url2 = new URL(value);
-    if (url2.username || url2.password || url2.search || url2.hash) return false;
-    if (url2.protocol === "https:") return true;
-    return url2.protocol === "http:" && isLoopbackHostname(url2.hostname);
+    const url3 = new URL(value);
+    if (url3.username || url3.password || url3.search || url3.hash) return false;
+    if (url3.protocol === "https:") return true;
+    return url3.protocol === "http:" && isLoopbackHostname(url3.hostname);
   } catch {
     return false;
   }
@@ -640,12 +668,78 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize } from "node:path";
+
+// src/platform/paths.ts
+import nodePath from "node:path";
+function windows(api) {
+  return api.sep === "\\";
+}
+function comparable(path3, api) {
+  return windows(api) ? windowsSpelling(path3).toLowerCase() : path3;
+}
+function windowsSpelling(path3) {
+  const unified = path3.replaceAll("/", "\\");
+  if (/^\\\\\?\\unc\\/iu.test(unified))
+    return `\\\\${unified.slice("\\\\?\\UNC\\".length)}`;
+  if (unified.startsWith("\\\\?\\")) return unified.slice("\\\\?\\".length);
+  return unified;
+}
+function isFullyQualified(path3, api = nodePath) {
+  if (!windows(api)) return path3.startsWith("/");
+  return /^[A-Za-z]:[\\/]/u.test(path3) || /^[\\/]{2}[^\\/]/u.test(path3);
+}
+function isBelow(path3, root, api = nodePath) {
+  if (!root) return false;
+  return comparable(path3, api).startsWith(comparable(`${root}${api.sep}`, api));
+}
+
+// src/platform/rename.ts
+import { renameSync } from "node:fs";
+import { rename } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+var TRANSIENT = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function renameRetryDelays(platform, synchronous) {
+  if (platform !== "win32") return [];
+  return synchronous ? [10, 20, 40, 80, 160, 320] : [10, 20, 40, 80, 160, 320, 640, 1280, 1280];
+}
+function retryDelay(error2, attempt, delays) {
+  const code = error2?.code;
+  return code && TRANSIENT.has(code) ? delays[attempt] : void 0;
+}
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function replaceFileSync(from, to) {
+  const delays = renameRetryDelays(process.platform, true);
+  for (let attempt = 0; ; attempt++)
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error2) {
+      const delay = retryDelay(error2, attempt, delays);
+      if (delay === void 0) throw error2;
+      pause(delay);
+    }
+}
+async function replaceFile(from, to) {
+  const delays = renameRetryDelays(process.platform, false);
+  for (let attempt = 0; ; attempt++)
+    try {
+      await rename(from, to);
+      return;
+    } catch (error2) {
+      const delay = retryDelay(error2, attempt, delays);
+      if (delay === void 0) throw error2;
+      await sleep(delay);
+    }
+}
+
+// src/state/paths.ts
 var UnsafePathError = class extends Error {
   constructor(code = "UNSAFE_PATH") {
     super(`${code}: refusing an unexpected file type or symbolic link.`);
@@ -678,19 +772,18 @@ function memrootConfigDir() {
 function consentPath() {
   return join(memrootConfigDir(), "capture.json");
 }
-function assertRealDirectory(path) {
-  const info = lstatSync(path);
+function assertRealDirectory(path3) {
+  const info = lstatSync(path3);
   if (info.isSymbolicLink() || !info.isDirectory()) throw new UnsafePathError();
 }
-function ensurePrivateDir(path, boundary, checkRoot = false) {
-  const target = normalize(path);
+function ensurePrivateDir(path3, boundary, checkRoot = false) {
+  const target = normalize(path3);
   const root = normalize(boundary);
-  if (target !== root && !target.startsWith(`${root}/`))
-    throw new UnsafePathError();
+  if (target !== root && !isBelow(target, root)) throw new UnsafePathError();
   mkdirSync(target, { recursive: true, mode: 448 });
   let current = target;
   for (; ; ) {
-    if (current === root) {
+    if (!isBelow(current, root)) {
       if (checkRoot) assertRealDirectory(current);
       break;
     }
@@ -702,16 +795,16 @@ function ensurePrivateDir(path, boundary, checkRoot = false) {
 }
 function stateSubdir(...parts) {
   const { boundary, dir } = stateBoundary();
-  const path = join(dir, ...parts);
-  ensurePrivateDir(path, boundary, boundary === dir);
-  return path;
+  const path3 = join(dir, ...parts);
+  ensurePrivateDir(path3, boundary, boundary === dir);
+  return path3;
 }
-function readPrivateFile(path, maxBytes = 16 * 1024 * 1024) {
-  return readPrivateBytes(path, maxBytes).bytes.toString("utf8");
+function readPrivateFile(path3, maxBytes = 16 * 1024 * 1024) {
+  return readPrivateBytes(path3, maxBytes).bytes.toString("utf8");
 }
-function readPrivateBytes(path, maxBytes = 16 * 1024 * 1024) {
+function readPrivateBytes(path3, maxBytes = 16 * 1024 * 1024) {
   const fd = openSync(
-    path,
+    path3,
     constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)
   );
   try {
@@ -723,9 +816,9 @@ function readPrivateBytes(path, maxBytes = 16 * 1024 * 1024) {
     closeSync(fd);
   }
 }
-function readPrivateFileIfExists(path, maxBytes) {
+function readPrivateFileIfExists(path3, maxBytes) {
   try {
-    return readPrivateFile(path, maxBytes);
+    return readPrivateFile(path3, maxBytes);
   } catch (error2) {
     if (error2.code === "ENOENT") return void 0;
     if (error2.code === "ELOOP")
@@ -733,23 +826,23 @@ function readPrivateFileIfExists(path, maxBytes) {
     throw error2;
   }
 }
-function writePrivateFileAtomic(path, content, mode) {
-  const temporary = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+function writePrivateFileAtomic(path3, content, mode) {
+  const temporary = `${path3}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     writeFileSync(temporary, content, { flag: "wx", mode: 384 });
     if (mode !== void 0) chmodSync(temporary, mode);
-    renameSync(temporary, path);
+    replaceFileSync(temporary, path3);
   } finally {
     rmSync(temporary, { force: true });
   }
 }
-function removeFile(path) {
-  rmSync(path, { force: true });
+function removeFile(path3) {
+  rmSync(path3, { force: true });
 }
-function listFiles(path) {
+function listFiles(path3) {
   try {
-    assertRealDirectory(path);
-    return readdirSync(path).sort();
+    assertRealDirectory(path3);
+    return readdirSync(path3).sort();
   } catch (error2) {
     if (error2.code === "ENOENT") return [];
     throw error2;
@@ -861,6 +954,7 @@ function spawnWorker() {
     const child = spawn(process.execPath, [worker], {
       detached: true,
       stdio: "ignore",
+      windowsHide: true,
       env: { ...process.env, MEMROOT_CAPTURE_WORKER: "1" }
     });
     child.on("error", () => {
@@ -902,7 +996,6 @@ import {
   mkdirSync as mkdirSync2,
   openSync as openSync2,
   readFileSync as readFileSync2,
-  renameSync as renameSync2,
   rmSync as rmSync2,
   writeFileSync as writeFileSync2,
   writeSync
@@ -911,7 +1004,7 @@ import { dirname as dirname3, join as join3 } from "node:path";
 var LOCK_STALE_MS = 5e3;
 var LOCK_TRIES = 40;
 var TMP_STALE_MS = 6e4;
-function pause(ms) {
+function pause2(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 function withConfigLock(fileName, update3) {
@@ -933,7 +1026,7 @@ function withConfigLock(fileName, update3) {
           rmSync2(lock, { recursive: true, force: true });
       } catch {
       }
-      pause(25);
+      pause2(25);
     }
   }
   try {
@@ -950,7 +1043,7 @@ function withConfigLock(fileName, update3) {
 function persistConfigJson(fileName, value) {
   const directory = memrootConfigDir();
   ensurePrivateDir(directory, dirname3(directory), false);
-  const path = join3(directory, fileName);
+  const path3 = join3(directory, fileName);
   try {
     const now = Date.now();
     for (const name of listFiles(directory))
@@ -962,7 +1055,7 @@ function persistConfigJson(fileName, value) {
         }
   } catch {
   }
-  const temporary = `${path}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
+  const temporary = `${path3}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
   try {
     const fd = openSync2(temporary, "wx", 384);
     try {
@@ -973,15 +1066,7 @@ function persistConfigJson(fileName, value) {
     } finally {
       closeSync2(fd);
     }
-    for (let attempt = 0; ; attempt++)
-      try {
-        renameSync2(temporary, path);
-        break;
-      } catch (error2) {
-        const code = error2.code;
-        if (attempt >= 5 || code !== "EPERM" && code !== "EBUSY") throw error2;
-        pause(20);
-      }
+    replaceFileSync(temporary, path3);
   } finally {
     rmSync2(temporary, { force: true });
   }
@@ -989,7 +1074,7 @@ function persistConfigJson(fileName, value) {
 
 // src/project/selection.ts
 import { randomUUID } from "node:crypto";
-import { lstatSync as lstatSync3, renameSync as renameSync3 } from "node:fs";
+import { lstatSync as lstatSync3, renameSync as renameSync2 } from "node:fs";
 import { join as join4 } from "node:path";
 var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
@@ -1000,8 +1085,8 @@ function projectSelectionPath() {
 }
 function normalizeApiBase(apiBase) {
   try {
-    const url2 = new URL(apiBase);
-    return `${url2.protocol}//${url2.host}${url2.pathname.replace(/\/+$/, "")}`;
+    const url3 = new URL(apiBase);
+    return `${url3.protocol}//${url3.host}${url3.pathname.replace(/\/+$/, "")}`;
   } catch {
     return apiBase.replace(/\/+$/, "");
   }
@@ -1096,7 +1181,7 @@ function migrateLegacyDefaults() {
       } catch {
       }
       if (adopted > 0) persist(store);
-      renameSync3(legacy, `${legacy}.migrated`);
+      renameSync2(legacy, `${legacy}.migrated`);
       return true;
     });
   } catch {
@@ -1161,9 +1246,9 @@ function projectFoldersPath() {
   return join5(memrootConfigDir(), PROJECT_FOLDERS_FILE);
 }
 var FOLD_CASE = process.platform === "win32";
-function folderContains(folder, path, options) {
+function folderContains(folder, path3, options) {
   const a2 = options.foldCase ? folder.toLowerCase() : folder;
-  const b = options.foldCase ? path.toLowerCase() : path;
+  const b = options.foldCase ? path3.toLowerCase() : path3;
   if (a2 === b) return true;
   const prefix = a2.endsWith(options.separator) ? a2 : `${a2}${options.separator}`;
   return b.startsWith(prefix);
@@ -1189,8 +1274,8 @@ function applicableBinding(bindings, scope, options) {
   return best && { binding: best.binding, via: best.via };
 }
 var match = { foldCase: FOLD_CASE, separator: sep };
-function canonicalFolder(path) {
-  const absolute = normalize2(resolve(path));
+function canonicalFolder(path3) {
+  const absolute = normalize2(resolve(path3));
   let head = absolute;
   for (let i2 = 0; i2 < MAX_WALK; i2++) {
     try {
@@ -1205,11 +1290,11 @@ function canonicalFolder(path) {
   }
   return absolute;
 }
-function smallFile(path) {
+function smallFile(path3) {
   try {
-    const info = lstatSync4(path);
+    const info = lstatSync4(path3);
     if (!info.isFile() || info.size > 4096) return void 0;
-    return readFileSync3(path, "utf8");
+    return readFileSync3(path3, "utf8");
   } catch {
     return void 0;
   }
@@ -1269,8 +1354,8 @@ function worktreeMain(dir, dotGit) {
   }
   return dirname4(commonDir);
 }
-function bindingFolder(path) {
-  const scope = folderScope(canonicalFolder(path));
+function bindingFolder(path3) {
+  const scope = folderScope(canonicalFolder(path3));
   const folder = scope.main?.path ?? scope.cwd;
   const root = scope.main?.root ?? scope.top;
   return {
@@ -1415,7 +1500,7 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.25.2"} project`;
+  return `npx -y memroot@${"0.26.0"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
@@ -1452,13 +1537,13 @@ function listJobIds() {
 }
 
 // src/connection/auth.ts
-import { spawn as spawn2 } from "node:child_process";
-import { createHash, randomBytes as randomBytes4 } from "node:crypto";
+import { spawn as spawn3 } from "node:child_process";
+import { createHash as createHash2, randomBytes as randomBytes5 } from "node:crypto";
 import { mkdtempSync, rmSync as rmSync4, writeFileSync as writeFileSync4 } from "node:fs";
 import { createServer, request as httpRequest2 } from "node:http";
 import { request as httpsRequest2 } from "node:https";
 import { tmpdir } from "node:os";
-import { join as join13 } from "node:path";
+import { join as join14, win32 as win323 } from "node:path";
 
 // ../../node_modules/.pnpm/@clack+core@1.6.0/node_modules/@clack/core/dist/index.mjs
 import { stdout, stdin } from "node:process";
@@ -1628,7 +1713,7 @@ var getClosingCode = (openingCode) => {
   return void 0;
 };
 var wrapAnsiCode = (code) => `${ESC}${ANSI_CSI}${code}${ANSI_SGR_TERMINATOR}`;
-var wrapAnsiHyperlink = (url2) => `${ESC}${ANSI_ESCAPE_LINK}${url2}${ANSI_ESCAPE_BELL}`;
+var wrapAnsiHyperlink = (url3) => `${ESC}${ANSI_ESCAPE_LINK}${url3}${ANSI_ESCAPE_BELL}`;
 var wrapWord = (rows, word, columns) => {
   const characters = word[Symbol.iterator]();
   let isInsideEscape = false;
@@ -2386,10 +2471,10 @@ function prepareHeaders(input) {
   }
   return headers;
 }
-function signal(url2, value) {
+function signal(url3, value) {
   if (value !== void 0) {
     if (typeof value === "function") {
-      value = value(url2.href);
+      value = value(url3.href);
     }
     if (!(value instanceof AbortSignal)) {
       throw CodedTypeError('"options.signal" must return or be an instance of AbortSignal', ERR_INVALID_ARG_TYPE);
@@ -2404,48 +2489,48 @@ function replaceDoubleSlash(pathname) {
   }
   return pathname;
 }
-function prependWellKnown(url2, wellKnown, allowTerminatingSlash = false) {
-  if (url2.pathname === "/") {
-    url2.pathname = wellKnown;
+function prependWellKnown(url3, wellKnown, allowTerminatingSlash = false) {
+  if (url3.pathname === "/") {
+    url3.pathname = wellKnown;
   } else {
-    url2.pathname = replaceDoubleSlash(`${wellKnown}/${allowTerminatingSlash ? url2.pathname : url2.pathname.replace(/(\/)$/, "")}`);
+    url3.pathname = replaceDoubleSlash(`${wellKnown}/${allowTerminatingSlash ? url3.pathname : url3.pathname.replace(/(\/)$/, "")}`);
   }
-  return url2;
+  return url3;
 }
-function appendWellKnown(url2, wellKnown) {
-  url2.pathname = replaceDoubleSlash(`${url2.pathname}/${wellKnown}`);
-  return url2;
+function appendWellKnown(url3, wellKnown) {
+  url3.pathname = replaceDoubleSlash(`${url3.pathname}/${wellKnown}`);
+  return url3;
 }
 async function performDiscovery(input, urlName, transform2, options) {
   if (!(input instanceof URL)) {
     throw CodedTypeError(`"${urlName}" must be an instance of URL`, ERR_INVALID_ARG_TYPE);
   }
   checkProtocol(input, options?.[allowInsecureRequests] !== true);
-  const url2 = transform2(new URL(input.href));
+  const url3 = transform2(new URL(input.href));
   const headers = prepareHeaders(options?.headers);
   headers.set("accept", "application/json");
-  return (options?.[customFetch] || fetch)(url2.href, {
+  return (options?.[customFetch] || fetch)(url3.href, {
     body: void 0,
     headers: Object.fromEntries(headers.entries()),
     method: "GET",
     redirect: "manual",
-    signal: signal(url2, options?.signal)
+    signal: signal(url3, options?.signal)
   });
 }
 async function discoveryRequest(issuerIdentifier, options) {
-  return performDiscovery(issuerIdentifier, "issuerIdentifier", (url2) => {
+  return performDiscovery(issuerIdentifier, "issuerIdentifier", (url3) => {
     switch (options?.algorithm) {
       case void 0:
       case "oidc":
-        appendWellKnown(url2, ".well-known/openid-configuration");
+        appendWellKnown(url3, ".well-known/openid-configuration");
         break;
       case "oauth2":
-        prependWellKnown(url2, ".well-known/oauth-authorization-server");
+        prependWellKnown(url3, ".well-known/oauth-authorization-server");
         break;
       default:
         throw CodedTypeError('"options.algorithm" must be "oidc" (default), or "oauth2"', ERR_INVALID_ARG_VALUE);
     }
-    return url2;
+    return url3;
   }, options);
 }
 function assertNumber(input, allow0, it, code, cause) {
@@ -2551,28 +2636,28 @@ function None() {
     body.set("client_id", client.client_id);
   };
 }
-var URLParse = URL.parse ? (url2, base) => URL.parse(url2, base) : (url2, base) => {
+var URLParse = URL.parse ? (url3, base) => URL.parse(url3, base) : (url3, base) => {
   try {
-    return new URL(url2, base);
+    return new URL(url3, base);
   } catch {
     return null;
   }
 };
-function checkProtocol(url2, enforceHttps) {
-  if (enforceHttps && url2.protocol !== "https:") {
-    throw OPE("only requests to HTTPS are allowed", HTTP_REQUEST_FORBIDDEN, url2);
+function checkProtocol(url3, enforceHttps) {
+  if (enforceHttps && url3.protocol !== "https:") {
+    throw OPE("only requests to HTTPS are allowed", HTTP_REQUEST_FORBIDDEN, url3);
   }
-  if (url2.protocol !== "https:" && url2.protocol !== "http:") {
-    throw OPE("only HTTP and HTTPS requests are allowed", REQUEST_PROTOCOL_FORBIDDEN, url2);
+  if (url3.protocol !== "https:" && url3.protocol !== "http:") {
+    throw OPE("only HTTP and HTTPS requests are allowed", REQUEST_PROTOCOL_FORBIDDEN, url3);
   }
 }
 function validateEndpoint(value, endpoint, useMtlsAlias, enforceHttps) {
-  let url2;
-  if (typeof value !== "string" || !(url2 = URLParse(value))) {
+  let url3;
+  if (typeof value !== "string" || !(url3 = URLParse(value))) {
     throw OPE(`authorization server metadata does not contain a valid ${useMtlsAlias ? `"as.mtls_endpoint_aliases.${endpoint}"` : `"as.${endpoint}"`}`, value === void 0 ? MISSING_SERVER_METADATA : INVALID_SERVER_METADATA, { attribute: useMtlsAlias ? `mtls_endpoint_aliases.${endpoint}` : endpoint });
   }
-  checkProtocol(url2, enforceHttps);
-  return url2;
+  checkProtocol(url3, enforceHttps);
+  return url3;
 }
 function resolveEndpoint(as, endpoint, useMtlsAlias, enforceHttps) {
   if (useMtlsAlias && as.mtls_endpoint_aliases && endpoint in as.mtls_endpoint_aliases) {
@@ -2743,28 +2828,28 @@ function assertDPoP(option) {
 function getContentType(input) {
   return input.headers.get("content-type")?.split(";")[0];
 }
-async function authenticatedRequest(as, client, clientAuthentication, url2, body, headers, options) {
+async function authenticatedRequest(as, client, clientAuthentication, url3, body, headers, options) {
   await clientAuthentication(as, client, body, headers);
   headers.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
-  return (options?.[customFetch] || fetch)(url2.href, {
+  return (options?.[customFetch] || fetch)(url3.href, {
     body,
     headers: Object.fromEntries(headers.entries()),
     method: "POST",
     redirect: "manual",
-    signal: signal(url2, options?.signal)
+    signal: signal(url3, options?.signal)
   });
 }
 async function tokenEndpointRequest(as, client, clientAuthentication, grantType, parameters, options) {
-  const url2 = resolveEndpoint(as, "token_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
+  const url3 = resolveEndpoint(as, "token_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
   parameters.set("grant_type", grantType);
   const headers = prepareHeaders(options?.headers);
   headers.set("accept", "application/json");
   if (options?.DPoP !== void 0) {
     assertDPoP(options.DPoP);
-    await options.DPoP.addProof(url2, headers, "POST");
+    await options.DPoP.addProof(url3, headers, "POST");
   }
-  const response = await authenticatedRequest(as, client, clientAuthentication, url2, parameters, headers, options);
-  options?.DPoP?.cacheNonce(response, url2);
+  const response = await authenticatedRequest(as, client, clientAuthentication, url3, parameters, headers, options);
+  options?.DPoP?.cacheNonce(response, url3);
   return response;
 }
 async function refreshTokenGrantRequest(as, client, clientAuthentication, refreshToken, options) {
@@ -3062,12 +3147,12 @@ async function revocationRequest(as, client, clientAuthentication, token, option
   assertAs(as);
   assertClient(client);
   assertString(token, '"token"');
-  const url2 = resolveEndpoint(as, "revocation_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
+  const url3 = resolveEndpoint(as, "revocation_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
   const body = new URLSearchParams(options?.additionalParameters);
   body.set("token", token);
   const headers = prepareHeaders(options?.headers);
   headers.delete("accept");
-  return authenticatedRequest(as, client, clientAuthentication, url2, body, headers, options);
+  return authenticatedRequest(as, client, clientAuthentication, url3, body, headers, options);
 }
 async function processRevocationResponse(response) {
   if (!looseInstanceOf(response, Response)) {
@@ -3255,26 +3340,26 @@ function validateAuthResponse(as, client, parameters, expectedState) {
 }
 async function dynamicClientRegistrationRequest(as, metadata, options) {
   assertAs(as);
-  const url2 = resolveEndpoint(as, "registration_endpoint", metadata.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
+  const url3 = resolveEndpoint(as, "registration_endpoint", metadata.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
   const headers = prepareHeaders(options?.headers);
   headers.set("accept", "application/json");
   headers.set("content-type", "application/json");
   const method = "POST";
   if (options?.DPoP) {
     assertDPoP(options.DPoP);
-    await options.DPoP.addProof(url2, headers, method, options.initialAccessToken);
+    await options.DPoP.addProof(url3, headers, method, options.initialAccessToken);
   }
   if (options?.initialAccessToken) {
     headers.set("authorization", `${headers.has("dpop") ? "DPoP" : "Bearer"} ${options.initialAccessToken}`);
   }
-  const response = await (options?.[customFetch] || fetch)(url2.href, {
+  const response = await (options?.[customFetch] || fetch)(url3.href, {
     body: JSON.stringify(metadata),
     headers: Object.fromEntries(headers.entries()),
     method,
     redirect: "manual",
-    signal: signal(url2, options?.signal)
+    signal: signal(url3, options?.signal)
   });
-  options?.DPoP?.cacheNonce(response, url2);
+  options?.DPoP?.cacheNonce(response, url3);
   return response;
 }
 async function processDynamicClientRegistrationResponse(response) {
@@ -3317,14 +3402,7 @@ var _expectedIssuer = /* @__PURE__ */ Symbol();
 
 // src/state/config.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import {
-  chmod,
-  lstat as lstat2,
-  readFile as readFile2,
-  rename as rename2,
-  rm as rm2,
-  writeFile as writeFile2
-} from "node:fs/promises";
+import { chmod, lstat as lstat2, readFile as readFile2, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join10 } from "node:path";
 
 // src/state/lock.ts
@@ -3332,7 +3410,7 @@ import { randomBytes as randomBytes3 } from "node:crypto";
 import {
   lstatSync as lstatSync5,
   mkdirSync as mkdirSync3,
-  renameSync as renameSync4,
+  renameSync as renameSync3,
   rmSync as rmSync3,
   writeFileSync as writeFileSync3
 } from "node:fs";
@@ -3349,12 +3427,12 @@ function processAlive(pid) {
     return error2.code === "EPERM";
   }
 }
-function readOwnerFile(path) {
-  return readPrivateFile(join8(path, "owner.json"), 64 * 1024);
+function readOwnerFile(path3) {
+  return readPrivateFile(join8(path3, "owner.json"), 64 * 1024);
 }
-function readOwner(path) {
+function readOwner(path3) {
   try {
-    const value = JSON.parse(readOwnerFile(path));
+    const value = JSON.parse(readOwnerFile(path3));
     const createdAt = typeof value.createdAt === "string" ? Date.parse(value.createdAt) : NaN;
     if (typeof value.pid !== "number" || Number.isNaN(createdAt))
       return void 0;
@@ -3368,34 +3446,34 @@ function readOwner(path) {
     return void 0;
   }
 }
-function isStale(path, staleMs) {
+function isStale(path3, staleMs) {
   let info;
   try {
-    info = lstatSync5(path);
+    info = lstatSync5(path3);
   } catch {
     return false;
   }
   if (info.isSymbolicLink() || !info.isDirectory()) return true;
-  const owner = readOwner(path);
+  const owner = readOwner(path3);
   if (!owner) return Date.now() - info.mtimeMs > staleMs;
   if (!processAlive(owner.pid)) return true;
   return Date.now() - owner.heartbeatAt > staleMs;
 }
 var held = /* @__PURE__ */ new Map();
-function tryMkdir(path) {
+function tryMkdir(path3) {
   try {
-    mkdirSync3(path, { mode: 448 });
+    mkdirSync3(path3, { mode: 448 });
   } catch (error2) {
     if (error2.code === "EEXIST") return false;
     throw error2;
   }
   const token = randomBytes3(8).toString("hex");
-  held.set(path, { ino: lstatSync5(path).ino, token });
-  writeOwner(path, (/* @__PURE__ */ new Date()).toISOString(), token);
+  held.set(path3, { ino: lstatSync5(path3).ino, token });
+  writeOwner(path3, (/* @__PURE__ */ new Date()).toISOString(), token);
   return true;
 }
-function writeOwner(path, createdAt, token) {
-  const temporary = join8(path, `owner.${process.pid}.${token}.tmp`);
+function writeOwner(path3, createdAt, token) {
+  const temporary = join8(path3, `owner.${process.pid}.${token}.tmp`);
   writeFileSync3(
     temporary,
     JSON.stringify({
@@ -3406,55 +3484,55 @@ function writeOwner(path, createdAt, token) {
     }),
     { mode: 384 }
   );
-  renameSync4(temporary, join8(path, "owner.json"));
+  replaceFileSync(temporary, join8(path3, "owner.json"));
 }
-function readToken(path) {
+function readToken(path3) {
   try {
-    const value = JSON.parse(readOwnerFile(path));
+    const value = JSON.parse(readOwnerFile(path3));
     return typeof value.token === "string" ? value.token : void 0;
   } catch {
     return void 0;
   }
 }
-function stillOurs(path) {
-  const mine = held.get(path);
+function stillOurs(path3) {
+  const mine = held.get(path3);
   if (!mine) return false;
   try {
-    return lstatSync5(path).ino === mine.ino && readToken(path) === mine.token;
+    return lstatSync5(path3).ino === mine.ino && readToken(path3) === mine.token;
   } catch {
     return false;
   }
 }
 function heartbeat(name) {
-  const path = lockPath(name);
-  const mine = held.get(path);
-  const owner = readOwner(path);
-  if (!mine || !owner || !stillOurs(path)) {
-    held.delete(path);
+  const path3 = lockPath(name);
+  const mine = held.get(path3);
+  const owner = readOwner(path3);
+  if (!mine || !owner || !stillOurs(path3)) {
+    held.delete(path3);
     return false;
   }
   try {
-    writeOwner(path, new Date(owner.createdAt).toISOString(), mine.token);
+    writeOwner(path3, new Date(owner.createdAt).toISOString(), mine.token);
   } catch {
-    held.delete(path);
+    held.delete(path3);
     return false;
   }
-  if (!stillOurs(path)) {
-    held.delete(path);
+  if (!stillOurs(path3)) {
+    held.delete(path3);
     return false;
   }
   return true;
 }
-function clearStale(path, staleMs) {
-  const tombstone = `${path}.stale-${process.pid}-${randomBytes3(4).toString("hex")}`;
+function clearStale(path3, staleMs) {
+  const tombstone = `${path3}.stale-${process.pid}-${randomBytes3(4).toString("hex")}`;
   try {
-    renameSync4(path, tombstone);
+    renameSync3(path3, tombstone);
   } catch {
     return;
   }
   if (!isStale(tombstone, staleMs)) {
     try {
-      renameSync4(tombstone, path);
+      renameSync3(tombstone, path3);
       return;
     } catch {
     }
@@ -3462,23 +3540,23 @@ function clearStale(path, staleMs) {
   rmSync3(tombstone, { recursive: true, force: true });
 }
 async function acquireLock(name, options) {
-  const path = lockPath(name);
+  const path3 = lockPath(name);
   const deadline = Date.now() + (options.waitMs ?? 0);
   let cleanups = 0;
   for (; ; ) {
     if (options.signal?.aborted) return void 0;
-    if (tryMkdir(path)) {
+    if (tryMkdir(path3)) {
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        if (stillOurs(path)) rmSync3(path, { recursive: true, force: true });
-        held.delete(path);
+        if (stillOurs(path3)) rmSync3(path3, { recursive: true, force: true });
+        held.delete(path3);
       };
     }
-    if (cleanups < 3 && isStale(path, options.staleMs)) {
+    if (cleanups < 3 && isStale(path3, options.staleMs)) {
       cleanups++;
-      clearStale(path, options.staleMs);
+      clearStale(path3, options.staleMs);
       continue;
     }
     if (Date.now() >= deadline) return void 0;
@@ -3511,7 +3589,6 @@ import {
   mkdir,
   readdir,
   readFile,
-  rename,
   rm,
   writeFile
 } from "node:fs/promises";
@@ -3525,14 +3602,14 @@ function dataDirectory() {
     );
   return join9(base, "memroot");
 }
-async function safeDirectory(path) {
+async function safeDirectory(path3) {
   const boundary = dataDirectory();
-  if (path !== boundary && path.startsWith(`${boundary}/`))
-    await safeDirectory(dirname6(path));
-  await mkdir(path, { recursive: true, mode: 448 });
-  const info = await lstat(path);
+  if (path3 !== boundary && isBelow(path3, boundary))
+    await safeDirectory(dirname6(path3));
+  await mkdir(path3, { recursive: true, mode: 448 });
+  const info = await lstat(path3);
   if (!info.isDirectory() || info.isSymbolicLink())
-    throw new Error(`UNSAFE_PATH: Expected a real directory at ${path}.`);
+    throw new Error(`UNSAFE_PATH: Expected a real directory at ${path3}.`);
 }
 
 // src/state/config.ts
@@ -3572,13 +3649,13 @@ async function migrateLegacy(record2, raw) {
   return { schemaVersion: 1 };
 }
 async function readConfig() {
-  const path = configPath();
+  const path3 = configPath();
   let raw;
   try {
-    const info = await lstat2(path);
+    const info = await lstat2(path3);
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error("INVALID_CONFIG: Expected a regular config file.");
-    raw = await readFile2(path, "utf8");
+    raw = await readFile2(path3, "utf8");
   } catch (error2) {
     if (error2.code === "ENOENT")
       return { schemaVersion: 1 };
@@ -3644,30 +3721,67 @@ async function readConfig() {
   const registration = record2.agyMcpRegistration;
   if (registration && typeof registration === "object" && !Array.isArray(registration)) {
     const value2 = registration;
-    if (typeof value2.command === "string" && value2.command.startsWith("/") && value2.command.length <= 4096 && !value2.command.includes("\0") && typeof value2.script === "string" && value2.script.startsWith("/") && value2.script.length <= 4096 && !value2.script.includes("\0"))
+    if (typeof value2.command === "string" && isFullyQualified(value2.command) && value2.command.length <= 4096 && !value2.command.includes("\0") && typeof value2.script === "string" && isFullyQualified(value2.script) && value2.script.length <= 4096 && !value2.script.includes("\0"))
       config2.agyMcpRegistration = {
         command: value2.command,
         script: value2.script
       };
+  }
+  const connected = record2.captureConnectedAt;
+  if (connected && typeof connected === "object" && !Array.isArray(connected)) {
+    const value2 = connected;
+    if (typeof value2.apiBase === "string" && isAllowedApiBase(value2.apiBase) && typeof value2.at === "string" && Number.isFinite(Date.parse(value2.at)))
+      config2.captureConnectedAt = { apiBase: value2.apiBase, at: value2.at };
   }
   return config2;
 }
 async function writeConfig(config2) {
   const directory = configDirectory();
   await safeDirectory(directory);
-  const path = configPath();
-  const temporary = `${path}.${randomUUID3()}.tmp`;
+  const path3 = configPath();
+  const temporary = `${path3}.${randomUUID3()}.tmp`;
   try {
     await writeFile2(temporary, `${JSON.stringify(config2, null, 2)}
 `, {
       flag: "wx",
       mode: 384
     });
-    await rename2(temporary, path);
-    await chmod(path, 384);
+    await replaceFile(temporary, path3);
+    await chmod(path3, 384);
   } finally {
     await rm2(temporary, { force: true });
   }
+}
+
+// src/platform/spawn.ts
+import { win32 } from "node:path";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/index.js
+import cp from "node:child_process";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/parse.js
+import path2 from "node:path";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/util/command.js
+import fs from "node:fs";
+import path from "node:path";
+import url from "node:url";
+var isWin = process.platform === "win32";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/util/shebang.js
+var import_shebang_command = __toESM(require_shebang_command(), 1);
+import fs2 from "node:fs";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/parse.js
+var isWin2 = process.platform === "win32";
+
+// src/platform/spawn.ts
+function windowsSystem32() {
+  const root = process.env.SystemRoot ?? process.env.windir;
+  return win32.join(
+    root && /^[A-Za-z]:\\/u.test(root) ? root : "C:\\Windows",
+    "System32"
+  );
 }
 
 // src/commands/global-cli.ts
@@ -3676,6 +3790,14 @@ var import_valid = __toESM(require_valid(), 1);
 
 // ../../node_modules/.pnpm/smol-toml@1.9.1/node_modules/smol-toml/dist/stringify.js
 var HAS_WELLFORMED = !!"".isWellFormed;
+
+// src/agents/labels.ts
+var labels = {
+  claude: "Claude Code",
+  codex: "Codex",
+  grok: "Grok",
+  agy: "Antigravity"
+};
 
 // src/connection/credential-accounts.ts
 var CLI_CLIENT_ID = "memroot-cli";
@@ -3690,19 +3812,249 @@ function agyAccount(apiBase) {
 }
 
 // src/connection/credentials.ts
-import { spawnSync } from "node:child_process";
-import { lstatSync as lstatSync6 } from "node:fs";
+import { spawnSync as spawnSync3 } from "node:child_process";
+import { lstatSync as lstatSync7 } from "node:fs";
 import {
   chmod as chmod2,
-  lstat as lstat3,
-  readFile as readFile3,
+  lstat as lstat4,
+  readFile as readFile4,
   rename as rename3,
-  rm as rm3,
+  rm as rm4,
   writeFile as writeFile3
 } from "node:fs/promises";
-import { isAbsolute as isAbsolute4, join as join11 } from "node:path";
-var SERVICE = "memroot";
+import { isAbsolute as isAbsolute4, join as join12 } from "node:path";
+
+// src/connection/windows-dpapi.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { createHash, randomBytes as randomBytes4 } from "node:crypto";
+import { lstatSync as lstatSync6 } from "node:fs";
+import { lstat as lstat3, open, readFile as readFile3, rename as rename2, rm as rm3 } from "node:fs/promises";
+import { join as join11, win32 as win322 } from "node:path";
+import { setTimeout as sleep2 } from "node:timers/promises";
 var TOOL_TIMEOUT_MS = 15e3;
+var MIN_TIMEOUT_MS = 2e3;
+var MAX_BLOB_BYTES = 64 * 1024;
+var RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+var RETRIES = 7;
+var MARKER = "MEMROOT-DPAPI";
+var CREDENTIAL_UNDECRYPTABLE = "AUTH_CREDENTIAL_UNDECRYPTABLE";
+var opCodes = {
+  protect: "p",
+  unprotect: "u",
+  selftest: "t"
+};
+var DPAPI_SCRIPT = [
+  "$ErrorActionPreference='Stop'",
+  "$ProgressPreference='SilentlyContinue'",
+  "$g='input'",
+  "try{$l=[Console]::In.ReadLine()",
+  "if(-not ($l -cmatch '^([put]) ([A-Za-z0-9+/]+={0,2}) ([A-Za-z0-9+/]*={0,2})$')){throw 'input'}",
+  "$m=$Matches[1]",
+  "$e=[Convert]::FromBase64String($Matches[2])",
+  "$d=[Convert]::FromBase64String($Matches[3])",
+  "$g='load'",
+  "Add-Type -AssemblyName System.Security",
+  "$s=[System.Security.Cryptography.DataProtectionScope]::CurrentUser",
+  "$P=[System.Security.Cryptography.ProtectedData]",
+  "$g='crypto'",
+  "if($m -ceq 'p'){$r=$P::Protect($d,$e,$s)}elseif($m -ceq 'u'){$r=$P::Unprotect($d,$e,$s)}else{$r=$P::Unprotect($P::Protect($d,$e,$s),$e,$s)}",
+  `[Console]::Out.Write('${MARKER}:OK:'+[Convert]::ToBase64String($r))}catch{[Console]::Out.Write('${MARKER}:ERR:'+$g)}`
+].join(";");
+function powershellPath(env) {
+  const root = [env.SystemRoot, env.windir].find(
+    (value) => value && win322.isAbsolute(value) && /^[A-Za-z]:\\/u.test(value)
+  );
+  return win322.join(
+    root ?? "C:\\Windows",
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe"
+  );
+}
+function dpapiInvocation(operation, account, data) {
+  return {
+    args: ["-NoProfile", "-NonInteractive", "-Command", DPAPI_SCRIPT],
+    input: `${opCodes[operation]} ${entropy(account).toString("base64")} ${data.toString("base64")}
+`
+  };
+}
+function entropy(account) {
+  return Buffer.from(`memroot-credential-v1\0${account}`, "utf8");
+}
+function parseDpapiOutput(stdout2) {
+  const lines = stdout2.split(/\r?\n/u).filter((line2) => line2.trim() !== "");
+  if (lines.length !== 1) return { ok: false, reason: "unexpected output" };
+  const line = lines[0].trim();
+  const ok = new RegExp(`^${MARKER}:OK:([A-Za-z0-9+/]*={0,2})$`, "u").exec(
+    line
+  );
+  if (ok) {
+    const encoded = ok[1];
+    if (encoded.length % 4 !== 0)
+      return { ok: false, reason: "unexpected output" };
+    return { ok: true, data: Buffer.from(encoded, "base64") };
+  }
+  const error2 = new RegExp(
+    `^${MARKER}:ERR:([A-Za-z][A-Za-z0-9]{0,63})$`,
+    "u"
+  ).exec(line)?.[1];
+  return { ok: false, reason: error2 ?? "unexpected output" };
+}
+function credentialFileName(account) {
+  return `${createHash("sha256").update(`memroot\0${account}`, "utf8").digest("hex")}.dpapi`;
+}
+function credentialDirectory() {
+  return join11(dataDirectory(), "credentials");
+}
+function credentialFile(account) {
+  return join11(credentialDirectory(), credentialFileName(account));
+}
+function windowsUnavailable(path3) {
+  return new Error(
+    `AUTH_KEYCHAIN_UNAVAILABLE: Windows PowerShell 5.1 was not found at ${path3}, so there is no Windows DPAPI credential store for the Memroot refresh token. Run Memroot on a standard Windows installation.`
+  );
+}
+function assertWindowsStoreAvailable() {
+  const path3 = powershellPath(process.env);
+  try {
+    if (lstatSync6(path3).isFile()) return path3;
+  } catch {
+  }
+  throw windowsUnavailable(path3);
+}
+function timeoutFailure(ms) {
+  return `AUTH_KEYCHAIN_FAILED: Windows PowerShell did not finish the credential operation within ${Math.ceil(ms / 1e3)} s. No credential was read or written.`;
+}
+function dpapiTimeout(timeoutMs) {
+  if (timeoutMs === void 0) return TOOL_TIMEOUT_MS;
+  if (!(timeoutMs > 0)) throw new Error(timeoutFailure(0));
+  return Math.min(TOOL_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeoutMs));
+}
+function runDpapi(operation, account, data, timeoutMs) {
+  const timeout = dpapiTimeout(timeoutMs);
+  const path3 = assertWindowsStoreAvailable();
+  const { args, input } = dpapiInvocation(operation, account, data);
+  const result = spawnSync2(path3, args, {
+    encoding: "utf8",
+    input,
+    timeout,
+    killSignal: "SIGKILL",
+    shell: false,
+    windowsHide: true,
+    maxBuffer: 1024 * 1024
+  });
+  if (result.error) {
+    const code = result.error.code;
+    if (code === "ENOENT") throw windowsUnavailable(path3);
+    if (code === "ETIMEDOUT") throw new Error(timeoutFailure(timeout));
+    throw new Error(
+      `AUTH_KEYCHAIN_FAILED: Windows PowerShell could not run (${code ?? "error"}). No credential was read or written.`
+    );
+  }
+  const parsed = parseDpapiOutput(result.stdout ?? "");
+  if (!parsed.ok)
+    throw new Error(
+      dpapiFailure(
+        operation,
+        parsed.reason,
+        operation === "unprotect" ? credentialFile(account) : void 0
+      )
+    );
+  return parsed.data;
+}
+function dpapiFailure(operation, reason, file) {
+  if (reason === "crypto" && operation === "unprotect")
+    return `${CREDENTIAL_UNDECRYPTABLE}: Windows cannot decrypt the stored Memroot credential in this session. This happens after a Windows password reset, in a copied user profile, and in SSH or scheduled-task sessions that signed in without the Windows password. Sign in to Windows with your password and retry, or run memroot logout and memroot login.${file ? ` The entry is ${file}.` : ""}`;
+  if (reason === "crypto")
+    return "AUTH_KEYCHAIN_FAILED: Windows DPAPI refused the operation for this Windows user. No credential was written.";
+  if (reason === "load")
+    return "AUTH_KEYCHAIN_FAILED: Windows PowerShell could not load System.Security. PowerShell Constrained Language Mode is not supported. No credential was read or written.";
+  return "AUTH_KEYCHAIN_FAILED: Windows PowerShell returned no usable result (blocked script, Constrained Language Mode or an internal error). No credential was read or written.";
+}
+async function retrying(action) {
+  for (let attempt = 0; ; attempt++)
+    try {
+      return await action();
+    } catch (error2) {
+      const code = error2.code;
+      if (attempt >= RETRIES || !code || !RETRY_CODES.has(code)) throw error2;
+      await sleep2(20 * 2 ** attempt);
+    }
+}
+async function storeWindowsSecret(account, secret, timeoutMs) {
+  const blob = runDpapi(
+    "protect",
+    account,
+    Buffer.from(secret, "utf8"),
+    timeoutMs
+  );
+  if (blob.length === 0 || blob.length > MAX_BLOB_BYTES)
+    throw new Error(
+      "AUTH_KEYCHAIN_FAILED: Windows DPAPI returned an unexpected blob. No credential was written."
+    );
+  const directory = credentialDirectory();
+  await safeDirectory(directory);
+  const path3 = credentialFile(account);
+  const temporary = `${path3}.${process.pid}.${randomBytes4(4).toString("hex")}.tmp`;
+  try {
+    const handle = await open(temporary, "wx", 384);
+    try {
+      await handle.writeFile(blob);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await retrying(() => rename2(temporary, path3));
+  } finally {
+    await rm3(temporary, { force: true });
+  }
+}
+async function readWindowsSecret(account, timeoutMs) {
+  const path3 = credentialFile(account);
+  let blob;
+  try {
+    const info = await lstat3(path3);
+    if (!info.isFile() || info.isSymbolicLink())
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry is not a regular file."
+      );
+    if (info.size === 0 || info.size > MAX_BLOB_BYTES)
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry has an unexpected size."
+      );
+    blob = await retrying(() => readFile3(path3));
+  } catch (error2) {
+    if (error2.code === "ENOENT") return void 0;
+    throw error2;
+  }
+  const secret = runDpapi("unprotect", account, blob, timeoutMs).toString(
+    "utf8"
+  );
+  return secret.length ? secret : void 0;
+}
+async function deleteWindowsSecret(account, knownPresent = false) {
+  const path3 = credentialFile(account);
+  try {
+    const info = await lstat3(path3);
+    if (info.isDirectory() && !info.isSymbolicLink())
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry is not a regular file."
+      );
+  } catch (error2) {
+    if (error2.code !== "ENOENT") throw error2;
+    if (knownPresent)
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry to delete was not found."
+      );
+    return;
+  }
+  await retrying(() => rm3(path3, { force: true }));
+}
+
+// src/connection/credentials.ts
+var SERVICE = "memroot";
+var TOOL_TIMEOUT_MS2 = 15e3;
 function credentialStoreKind() {
   const override = process.env.MEMROOT_TEST_CREDENTIAL_STORE;
   if (override === "file" && process.env.NODE_ENV === "test")
@@ -3711,6 +4063,7 @@ function credentialStoreKind() {
     throw new Error(
       "INVALID_CREDENTIAL_STORE: MEMROOT_TEST_CREDENTIAL_STORE=file is honored only when NODE_ENV=test; refusing to file-back credentials."
     );
+  if (process.platform === "win32") return "windows";
   return process.platform === "darwin" ? "macos-keychain" : "libsecret";
 }
 function unavailable(tool) {
@@ -3718,11 +4071,11 @@ function unavailable(tool) {
     `AUTH_KEYCHAIN_UNAVAILABLE: ${tool} is not installed, so there is no OS credential store for the Memroot refresh token. Tokens are never written to files; install ${tool === "security" ? "the macOS security tool" : "libsecret's secret-tool"} or sign in on a supported system.`
   );
 }
-function run(tool, args, input, allowNotFound = false, timeoutMs = TOOL_TIMEOUT_MS, hardDeadline = false) {
-  const result = spawnSync(tool, args, {
+function run(tool, args, input, allowNotFound = false, timeoutMs = TOOL_TIMEOUT_MS2, hardDeadline = false) {
+  const result = spawnSync3(tool, args, {
     encoding: "utf8",
     input,
-    timeout: Math.max(1, Math.min(TOOL_TIMEOUT_MS, timeoutMs)),
+    timeout: Math.max(1, Math.min(TOOL_TIMEOUT_MS2, timeoutMs)),
     ...hardDeadline ? { killSignal: "SIGKILL" } : {},
     shell: false,
     maxBuffer: 1024 * 1024
@@ -3745,14 +4098,14 @@ function quote(value) {
   return JSON.stringify(value);
 }
 function testStorePath() {
-  return join11(configDirectory(), "test-credentials.json");
+  return join12(configDirectory(), "test-credentials.json");
 }
 async function readTestStore() {
   try {
-    const info = await lstat3(testStorePath());
+    const info = await lstat4(testStorePath());
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error("INVALID_CREDENTIAL_STORE: Expected a regular file.");
-    const value = JSON.parse(await readFile3(testStorePath(), "utf8"));
+    const value = JSON.parse(await readFile4(testStorePath(), "utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     return value;
   } catch (error2) {
@@ -3763,18 +4116,18 @@ async function readTestStore() {
 async function writeTestStore(entries) {
   const directory = configDirectory();
   await safeDirectory(directory);
-  const path = testStorePath();
-  const temporary = `${path}.${process.pid}.tmp`;
+  const path3 = testStorePath();
+  const temporary = `${path3}.${process.pid}.tmp`;
   try {
     await writeFile3(temporary, `${JSON.stringify(entries, null, 2)}
 `, {
       flag: "wx",
       mode: 384
     });
-    await rename3(temporary, path);
-    await chmod2(path, 384);
+    await rename3(temporary, path3);
+    await chmod2(path3, 384);
   } finally {
-    await rm3(temporary, { force: true });
+    await rm4(temporary, { force: true });
   }
 }
 function assertMacOSDefaultKeychain(timeoutMs) {
@@ -3788,9 +4141,9 @@ function assertMacOSDefaultKeychain(timeoutMs) {
       true
     );
     const match2 = /^"([^"\r\n]+)"$/u.exec(result.stdout.trim());
-    const path = match2?.[1];
-    if (result.status !== 0 || !path || !isAbsolute4(path)) throw new Error();
-    const info = lstatSync6(path);
+    const path3 = match2?.[1];
+    if (result.status !== 0 || !path3 || !isAbsolute4(path3)) throw new Error();
+    const info = lstatSync7(path3);
     if (!info.isFile() || info.isSymbolicLink()) throw new Error();
   } catch {
     throw new Error(
@@ -3801,6 +4154,10 @@ function assertMacOSDefaultKeychain(timeoutMs) {
 function assertCredentialStoreAvailable() {
   const kind = credentialStoreKind();
   if (kind === "test-file") return;
+  if (kind === "windows") {
+    assertWindowsStoreAvailable();
+    return;
+  }
   if (kind === "macos-keychain") {
     assertMacOSDefaultKeychain();
     run(
@@ -3828,6 +4185,7 @@ async function storeSecret(account, secret, timeoutMs) {
     await writeTestStore(entries);
     return;
   }
+  if (kind === "windows") return storeWindowsSecret(account, secret, timeoutMs);
   if (kind === "macos-keychain") {
     const started = Date.now();
     assertMacOSDefaultKeychain(timeoutMs);
@@ -3859,6 +4217,7 @@ async function storeSecret(account, secret, timeoutMs) {
 async function readSecret(account, timeoutMs) {
   const kind = credentialStoreKind();
   if (kind === "test-file") return (await readTestStore())[account];
+  if (kind === "windows") return readWindowsSecret(account, timeoutMs);
   if (kind === "macos-keychain") {
     const result2 = run(
       "security",
@@ -3905,6 +4264,7 @@ async function deleteSecret(account, knownPresent = false) {
     }
     return;
   }
+  if (kind === "windows") return deleteWindowsSecret(account, knownPresent);
   if (kind === "macos-keychain") {
     assertMacOSDefaultKeychain();
     const result2 = run(
@@ -3927,6 +4287,23 @@ async function deleteSecret(account, knownPresent = false) {
   );
   if (result.status !== 0 && (knownPresent || !noUnlockedMatch(result)))
     throw new Error("AUTH_KEYCHAIN_FAILED: secret-tool clear failed.");
+}
+var undecryptableNoticed = /* @__PURE__ */ new Set();
+async function readSecretForReplacement(account, action = "remove") {
+  try {
+    const secret = await readSecret(account);
+    return secret ? { secret, present: true } : { present: false };
+  } catch (error2) {
+    if (!(error2 instanceof Error) || !error2.message.startsWith(`${CREDENTIAL_UNDECRYPTABLE}:`))
+      throw error2;
+    if (action !== "quiet" && !undecryptableNoticed.has(account)) {
+      undecryptableNoticed.add(account);
+      console.error(
+        `${CREDENTIAL_UNDECRYPTABLE}: A stored Memroot credential cannot be decrypted in this Windows session; ${action === "replace" ? "it will be replaced by this sign-in" : "removing it locally"} without server revocation. Its grant expires on the server.`
+      );
+    }
+    return { present: true };
+  }
 }
 
 // src/connection/http.ts
@@ -4084,10 +4461,10 @@ var TokenBroker = class {
         refreshToken,
         {
           additionalParameters: { resource: mcpResource(this.apiBase) },
-          [customFetch]: async (url2, init) => {
+          [customFetch]: async (url3, init) => {
             const { "user-agent": _agent, ...headers } = init.headers;
             const response2 = await httpPost(
-              new URL(url2),
+              new URL(url3),
               headers,
               String(init.body),
               remaining(),
@@ -4285,8 +4662,33 @@ var MAX_STDERR_BYTES = 8 * 1024;
 // src/capture/queue/ledger.ts
 var UPLOAD_RETENTION_MS = 7 * 24 * 60 * 60 * 1e3;
 
+// src/platform/support.ts
+var windowsAgents = {
+  claude: true,
+  codex: true,
+  grok: false,
+  agy: false
+};
+function agentSupportedOn(agent, platform) {
+  return platform !== "win32" || windowsAgents[agent];
+}
+function nameList(list, last) {
+  const names = list.map((agent) => labels[agent]);
+  return names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1)}`;
+}
+function agentUnsupportedMessage(agent) {
+  const usable = Object.keys(windowsAgents).filter(
+    (candidate) => windowsAgents[candidate]
+  );
+  return `AGENT_UNSUPPORTED_ON_WINDOWS: ${labels[agent]} is not supported on Windows yet; use ${nameList(usable, "or")}.`;
+}
+function assertAgentsSupported(selected, platform) {
+  const refused = selected.find((agent) => !agentSupportedOn(agent, platform));
+  if (refused) throw new Error(agentUnsupportedMessage(refused));
+}
+
 // src/project/list.ts
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 
 // src/project/target.ts
 var UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -4308,7 +4710,7 @@ var FUTURE_SKEW_MS = 5 * 6e4;
 var MAX_ACCOUNTS2 = 64;
 var PROJECT_LIST_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
 function projectListPath() {
-  return join12(memrootConfigDir(), PROJECT_LIST_FILE);
+  return join13(memrootConfigDir(), PROJECT_LIST_FILE);
 }
 function validSource(value) {
   const v = value;
@@ -4444,11 +4846,11 @@ function request(target, method, requestHeaders, payload) {
 function oauthTransport(apiBase) {
   const seen = { answer: void 0 };
   const options = {
-    [customFetch]: async (url2, init) => {
+    [customFetch]: async (url3, init) => {
       const { "user-agent": _agent, ...headers } = init.headers;
       seen.answer = void 0;
       const answer = await request(
-        new URL(url2),
+        new URL(url3),
         init.method,
         headers,
         init.body === void 0 ? void 0 : String(init.body)
@@ -4578,9 +4980,9 @@ async function exchangeCode(apiBase, clientId, redirectUri, code, state, verifie
     (response) => processAuthorizationCodeResponse(as, client, response)
   );
 }
-function sameOrigin(url2, apiBase) {
+function sameOrigin(url3, apiBase) {
   try {
-    return new URL(url2).origin === new URL(apiBase).origin;
+    return new URL(url3).origin === new URL(apiBase).origin;
   } catch {
     return false;
   }
@@ -4652,18 +5054,18 @@ function startCallbackServer(expectedState, apiBase) {
     else pending.push(result);
   };
   const server = createServer((request2, response) => {
-    const url2 = new URL(request2.url ?? "/", "http://127.0.0.1");
-    if (url2.pathname !== CALLBACK_PATH) {
+    const url3 = new URL(request2.url ?? "/", "http://127.0.0.1");
+    if (url3.pathname !== CALLBACK_PATH) {
       response.writeHead(404).end("Not found");
       return;
     }
-    const errorParam = url2.searchParams.get("error");
+    const errorParam = url3.searchParams.get("error");
     if (errorParam) {
-      if (url2.searchParams.get("state") !== expectedState) {
+      if (url3.searchParams.get("state") !== expectedState) {
         response.writeHead(400).end("State mismatch; rejected.");
         return;
       }
-      const description = url2.searchParams.get("error_description");
+      const description = url3.searchParams.get("error_description");
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Sign-in failed", "Return to the terminal for details."));
       deliver({
         kind: "error",
@@ -4672,8 +5074,8 @@ function startCallbackServer(expectedState, apiBase) {
       });
       return;
     }
-    const code = url2.searchParams.get("code");
-    const state = url2.searchParams.get("state");
+    const code = url3.searchParams.get("code");
+    const state = url3.searchParams.get("state");
     if (!code || !state) {
       response.writeHead(400).end("Missing code or state.");
       return;
@@ -4682,7 +5084,7 @@ function startCallbackServer(expectedState, apiBase) {
       response.writeHead(400).end("State mismatch; rejected.");
       return;
     }
-    const issuer = url2.searchParams.get("iss");
+    const issuer = url3.searchParams.get("iss");
     const issuerOrigin = (() => {
       try {
         return issuer ? new URL(issuer).origin : void 0;
@@ -4755,10 +5157,10 @@ function htmlAttribute(value) {
 function appleScriptString(value) {
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
-function openBrowser(url2) {
+function openBrowser(url3) {
   if (process.platform === "darwin") {
     try {
-      const child = spawn2("osascript", ["-"], {
+      const child = spawn3("osascript", ["-"], {
         detached: true,
         stdio: ["pipe", "ignore", "ignore"],
         shell: false
@@ -4767,8 +5169,23 @@ function openBrowser(url2) {
       });
       child.stdin?.on("error", () => {
       });
-      child.stdin?.end(`open location ${appleScriptString(url2)}
+      child.stdin?.end(`open location ${appleScriptString(url3)}
 `);
+      child.unref();
+    } catch {
+    }
+    return () => {
+    };
+  }
+  if (process.platform === "win32") {
+    try {
+      const child = spawn3(
+        win323.join(windowsSystem32(), "rundll32.exe"),
+        ["url.dll,FileProtocolHandler", url3],
+        { detached: true, stdio: "ignore", shell: false }
+      );
+      child.on("error", () => {
+      });
       child.unref();
     } catch {
     }
@@ -4789,18 +5206,18 @@ function openBrowser(url2) {
     process.off("SIGTERM", onSignal);
   };
   try {
-    directory = mkdtempSync(join13(tmpdir(), "memroot-login-"));
+    directory = mkdtempSync(join14(tmpdir(), "memroot-login-"));
     process.on("exit", cleanup);
     process.once("SIGINT", onSignal);
     process.once("SIGTERM", onSignal);
-    const file = join13(directory, "sign-in.html");
-    const target = htmlAttribute(url2);
+    const file = join14(directory, "sign-in.html");
+    const target = htmlAttribute(url3);
     writeFileSync4(
       file,
       `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${target}"><title>Memroot sign-in</title></head><body><p><a href="${target}">Continue to Memroot sign-in</a></p></body></html>`,
       { flag: "wx", mode: 384 }
     );
-    const child = spawn2("xdg-open", [file], {
+    const child = spawn3("xdg-open", [file], {
       detached: true,
       stdio: "ignore",
       shell: false
@@ -4815,9 +5232,9 @@ function openBrowser(url2) {
 var cachedAccessToken;
 async function authorizePkce(requestOptions) {
   const { apiBase, resource } = requestOptions;
-  const state = randomBytes4(24).toString("base64url");
-  const verifier = randomBytes4(32).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const state = randomBytes5(24).toString("base64url");
+  const verifier = randomBytes5(32).toString("base64url");
+  const challenge = createHash2("sha256").update(verifier).digest("base64url");
   const waiter = await startCallbackServer(state, apiBase);
   let closePage = () => {
   };
@@ -4848,16 +5265,16 @@ async function authorizePkce(requestOptions) {
       authorize.searchParams.set("code_challenge_method", "S256");
       authorize.searchParams.set("scope", REQUESTED_SCOPE);
       if (resource) authorize.searchParams.set("resource", resource);
-      const url2 = authorize.toString();
+      const url3 = authorize.toString();
       if (requestOptions.noBrowser)
         console.log(`Open this URL to sign in:
-${url2}`);
+${url3}`);
       else {
         closePage();
-        closePage = openBrowser(url2);
+        closePage = openBrowser(url3);
         console.log(
           `Opening ${apiBase} for sign-in. If the browser did not open or shows an error, visit:
-${url2}`
+${url3}`
         );
       }
       console.log("Waiting for the browser sign-in callback\u2026");
@@ -4941,7 +5358,11 @@ function assertCredentialLocks() {
 }
 async function retireCredential(base, account, clientId, paired = false, recoverOrphan = false) {
   assertCredentialLocks();
-  const old = await readSecret(account);
+  const { secret: old, present } = await readSecretForReplacement(account);
+  if (present && !old) {
+    await deleteSecret(account, true);
+    return;
+  }
   if (!old) {
     if (paired && credentialStoreKind() === "libsecret")
       throw new Error(
@@ -4963,6 +5384,7 @@ async function retireCredential(base, account, clientId, paired = false, recover
     );
 }
 async function acceptConnectionAccount(base, verify, options, grant) {
+  let replaced;
   await withCredentialLock("auth-agy.lock", async () => {
     const principal = await verify();
     if (!principal) throw new Error("AUTH_ACCOUNT_UNVERIFIED");
@@ -5022,6 +5444,10 @@ async function acceptConnectionAccount(base, verify, options, grant) {
         cachedAccessToken = void 0;
       } else if (grant?.kind === "capture") {
         account = captureAccount(base);
+        next.captureConnectedAt = {
+          apiBase: base,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        };
       } else if (grant?.kind === "agy") {
         next.agyMcpClient = {
           apiBase: base,
@@ -5046,6 +5472,14 @@ async function acceptConnectionAccount(base, verify, options, grant) {
         staged.clientId = grant.clientId;
         staged.clientIdApiBase = base;
       }
+      let previous;
+      if (grant.kind !== "agy")
+        try {
+          previous = (await readSecretForReplacement(account, "quiet")).secret;
+        } catch {
+          previous = void 0;
+        }
+      const previousClient = grant.kind === "rest" ? restClient ?? CLI_CLIENT_ID : CLI_CLIENT_ID;
       await writeConfig(staged);
       try {
         await storeSecret(account, grant.refresh);
@@ -5054,7 +5488,10 @@ async function acceptConnectionAccount(base, verify, options, grant) {
       } catch (error2) {
         assertCredentialLocks();
         await writeConfig(staged);
-        const stored = await readSecret(account);
+        const { secret: stored } = await readSecretForReplacement(
+          account,
+          "quiet"
+        );
         if (!stored && credentialStoreKind() === "libsecret") throw error2;
         if (stored === grant.refresh) {
           await deleteSecret(account, true);
@@ -5064,8 +5501,15 @@ async function acceptConnectionAccount(base, verify, options, grant) {
         await writeConfig(current);
         throw error2;
       }
+      if (previous && previous !== grant.refresh)
+        replaced = { token: previous, clientId: previousClient };
     });
   });
+  if (replaced)
+    await revokeRefreshToken(base, replaced.token, replaced.clientId).catch(
+      () => {
+      }
+    );
 }
 async function loginMcp(apiBase, options, settle2) {
   assertCredentialStoreAvailable();
@@ -5114,7 +5558,7 @@ function parseProjectList(value) {
 }
 var PENDING_FILE = "project-create-pending.json";
 function pendingPath() {
-  return join14(memrootConfigDir(), PENDING_FILE);
+  return join15(memrootConfigDir(), PENDING_FILE);
 }
 function readPending() {
   try {
@@ -5129,15 +5573,15 @@ function readPending() {
 function removeLegacySessionRecords() {
   try {
     const dir = legacySessionRecordsDir();
-    const info = lstatSync7(dir);
+    const info = lstatSync8(dir);
     if (!info.isDirectory() || info.isSymbolicLink()) return;
     const records = listFiles(dir).filter((name) => /^[a-f0-9]{64}\.json$/.test(name)).map((name) => {
-      const path = join14(dir, name);
+      const path3 = join15(dir, name);
       try {
         const value = JSON.parse(
-          readPrivateFileIfExists(path, 16 * 1024) ?? "null"
+          readPrivateFileIfExists(path3, 16 * 1024) ?? "null"
         );
-        return { at: lstatSync7(path).mtimeMs, selection: value?.selection };
+        return { at: lstatSync8(path3).mtimeMs, selection: value?.selection };
       } catch {
         return { at: 0, selection: void 0 };
       }
@@ -5167,8 +5611,8 @@ function removeLegacySessionRecords() {
     const cutoff = Date.now() - LEGACY_RECORD_TTL_MS;
     for (const name of listFiles(dir))
       try {
-        if (lstatSync7(join14(dir, name)).mtimeMs < cutoff)
-          rmSync5(join14(dir, name), { force: true });
+        if (lstatSync8(join15(dir, name)).mtimeMs < cutoff)
+          rmSync5(join15(dir, name), { force: true });
       } catch {
       }
     if (listFiles(dir).length === 0)
@@ -5259,16 +5703,16 @@ function bindingOutput(binding) {
     ...binding.stale ? { stale: true } : {}
   };
 }
-function existingFolder(path) {
+function existingFolder(path3) {
   let directory = false;
   try {
-    directory = statSync(path).isDirectory();
+    directory = statSync(path3).isDirectory();
   } catch {
     directory = false;
   }
   if (!directory)
     throw new Error("INVALID_ARGUMENT: The folder does not exist.");
-  return path;
+  return path3;
 }
 function bindingToRemove(base, principalId, folder) {
   if (folder === void 0) return bindingFor(base, principalId, process.cwd());
@@ -5357,7 +5801,7 @@ async function projectCommand(args, _bundledAgent, transport) {
     );
     return;
   }
-  const userAgent = `memroot-cli/${"0.25.2"}`;
+  const userAgent = `memroot-cli/${"0.26.0"}`;
   const client = transport?.client(base) ?? new McpClient(base, new TokenBroker(base), userAgent);
   const fetchProjects = async (via = client) => {
     let projects2;
@@ -5922,10 +6366,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path) {
-  if (!path)
+function getElementAtPath(obj, path3) {
+  if (!path3)
     return obj;
-  return path.reduce((acc, key) => acc?.[key], obj);
+  return path3.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -6265,11 +6709,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path, issues) {
+function prefixIssues(path3, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path);
+    iss.path.unshift(path3);
     return iss;
   });
 }
@@ -6730,16 +7174,16 @@ function flattenError(error2, mapper = (issue2) => issue2.message) {
 }
 function formatError(error2, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error3, path = []) => {
+  const processError = (error3, path3 = []) => {
     for (const issue2 of error3.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path3, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
       } else {
-        const fullpath = [...path, ...issue2.path];
+        const fullpath = [...path3, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -6881,17 +7325,17 @@ var validateAsync = async (schema, value, _ctx) => {
   return result.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse3 = _parse(_Err);
+  const parse4 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse3(schema, value, ctx, finalizeParams(fn, _params));
+    return parse4(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var _decode = (_Err) => {
-  const parse3 = _parse(_Err);
+  const parse4 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse3(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse4(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -7573,21 +8017,21 @@ var asciiTabOrNewline = /[\t\n\r]/g;
 function stripTabAndNewline(value) {
   return value.replace(asciiTabOrNewline, "");
 }
-function urlHostnameOk(url2, hostname) {
+function urlHostnameOk(url3, hostname) {
   hostname.lastIndex = 0;
-  return hostname.test(url2.hostname);
+  return hostname.test(url3.hostname);
 }
-function urlProtocolOk(url2, protocol) {
+function urlProtocolOk(url3, protocol) {
   protocol.lastIndex = 0;
-  return protocol.test(url2.protocol.endsWith(":") ? url2.protocol.slice(0, -1) : url2.protocol);
+  return protocol.test(url3.protocol.endsWith(":") ? url3.protocol.slice(0, -1) : url3.protocol);
 }
 var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
   $ZodStringFormat.init(inst, def);
   inst._zod.check = (payload) => {
     try {
       const trimmed = payload.value.trim();
-      const url2 = validateURL(trimmed, def);
-      if (url2 === URL_BAD_FORMAT) {
+      const url3 = validateURL(trimmed, def);
+      if (url3 === URL_BAD_FORMAT) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -7598,7 +8042,7 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
         });
         return;
       }
-      if (url2 === URL_UNPARSEABLE) {
+      if (url3 === URL_UNPARSEABLE) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -7608,11 +8052,11 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
         });
         return;
       }
-      if (url2 === true) {
+      if (url3 === true) {
         payload.value = stripTabAndNewline(trimmed);
         return;
       }
-      if (def.hostname && !urlHostnameOk(url2, def.hostname)) {
+      if (def.hostname && !urlHostnameOk(url3, def.hostname)) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -7623,7 +8067,7 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
           continue: !def.abort
         });
       }
-      if (def.protocol && !urlProtocolOk(url2, def.protocol)) {
+      if (def.protocol && !urlProtocolOk(url3, def.protocol)) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -7634,7 +8078,7 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
           continue: !def.abort
         });
       }
-      payload.value = def.normalize ? url2.href : stripTabAndNewline(trimmed);
+      payload.value = def.normalize ? url3.href : stripTabAndNewline(trimmed);
       return;
     } catch (_) {
       payload.issues.push({
@@ -7977,7 +8421,7 @@ function capSize(inst, size) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c2) => c2[0]));
-  const parse3 = inst._zod.parse;
+  const parse4 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n2 = size(payload.value);
     if (n2 > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -7991,7 +8435,7 @@ function capSize(inst, size) {
         }
       }
     }
-    return parse3(payload, ctx);
+    return parse4(payload, ctx);
   };
 }
 var arraySize = (input) => Array.isArray(input) ? input.length : -1;
@@ -9250,7 +9694,7 @@ function bucketFor(state, inst) {
   return bucket;
 }
 var handoff;
-var open = [];
+var open2 = [];
 var memo = {
   alloc(_inst, payload, empty) {
     const bucket = handoff;
@@ -9259,7 +9703,7 @@ var memo = {
     handoff = void 0;
     const entry = { value: empty, issues: null };
     bucket.set(payload.value, entry);
-    open.push(entry);
+    open2.push(entry);
     return empty;
   },
   guard(inst) {
@@ -9330,10 +9774,10 @@ var memo = {
           return payload;
         }
         handoff = bucket;
-        const depth = open.length;
+        const depth = open2.length;
         const result = base(payload, ctx);
         handoff = void 0;
-        const entry = open.length > depth ? open.pop() : void 0;
+        const entry = open2.length > depth ? open2.pop() : void 0;
         if (result instanceof Promise) {
           return result.then((r2) => {
             if (entry)
@@ -11409,7 +11853,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, void 0
 });
 
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/parse.js
-var parse2 = /* @__PURE__ */ _parse(ZodRealError);
+var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
 var safeParseAsync = /* @__PURE__ */ _safeParseAsync(ZodRealError);
@@ -11546,7 +11990,7 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
     util_exports.own(this, "~standard", value);
   },
   parse: function _parse2(data, params) {
-    return parse2(this, data, params, { callee: _parse2 });
+    return parse3(this, data, params, { callee: _parse2 });
   },
   parseAsync: async function _parseAsync2(data, params) {
     return await parseAsync(this, data, params, { callee: _parseAsync2 });
@@ -11790,7 +12234,7 @@ var ZodURL = /* @__PURE__ */ $constructor("ZodURL", (inst, def) => {
   $ZodURL.init(inst, def);
   ZodStringFormat.init(inst, def);
 });
-function url(params) {
+function url2(params) {
   return _url(ZodURL, params);
 }
 var ZodEmoji = /* @__PURE__ */ $constructor("ZodEmoji", (inst, def) => {
@@ -13314,7 +13758,7 @@ var ServerResultSchema = union([
 ]);
 
 // ../../node_modules/.pnpm/@modelcontextprotocol+core@2.4.0/node_modules/@modelcontextprotocol/core/dist/auth-UMQCo-ad.mjs
-var SafeUrlSchema = url().superRefine((val, ctx) => {
+var SafeUrlSchema = url2().superRefine((val, ctx) => {
   if (!URL.canParse(val)) {
     ctx.addIssue({
       code: ZodIssueCode.custom,
@@ -13323,8 +13767,8 @@ var SafeUrlSchema = url().superRefine((val, ctx) => {
     });
     return NEVER;
   }
-}).refine((url2) => {
-  const u3 = new URL(url2);
+}).refine((url3) => {
+  const u3 = new URL(url3);
   return u3.protocol !== "javascript:" && u3.protocol !== "data:" && u3.protocol !== "vbscript:";
 }, { message: "URL cannot use javascript:, data:, or vbscript: scheme" });
 var OAuthProtectedResourceMetadataSchema = looseObject({
@@ -13640,8 +14084,8 @@ var SdkHttpError = class extends SdkError {
     return this.data.statusText;
   }
 };
-function resourceUrlFromServerUrl(url2) {
-  const resourceURL = typeof url2 === "string" ? new URL(url2) : new URL(url2.href);
+function resourceUrlFromServerUrl(url3) {
+  const resourceURL = typeof url3 === "string" ? new URL(url3) : new URL(url3.href);
   resourceURL.hash = "";
   return resourceURL;
 }
@@ -16086,9 +16530,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta2);
     if (!parsed.success) for (const issue2 of parsed.error.issues) {
-      const path = issue2.path.map(String);
-      const key = path.length > 0 ? path.join(".") : "_meta";
-      if (path.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path3 = issue2.path.map(String);
+      const key = path3.length > 0 ? path3.join(".") : "_meta";
+      if (path3.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue2.message
@@ -16393,17 +16837,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit = (node2, path, reachable) => {
+  const visit = (node2, path3, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path.length === 0) return `${pathName(path)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path3.length === 0) return `${pathName(path3)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path3)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path3)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path3)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -16412,14 +16856,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower, raw);
       declarations.push({
-        path,
+        path: path3,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit(child, [...path, key], reachable);
+      const fault$1 = visit(child, [...path3, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -16427,7 +16871,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit(branch, [...path, `<${k}>`], false);
+        const fault$1 = visit(branch, [...path3, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -16472,8 +16916,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path) {
-  return path.length === 0 ? "<root>" : path.join(".");
+function pathName(path3) {
+  return path3.length === 0 ? "<root>" : path3.join(".");
 }
 var BASE64_SENTINEL_PREFIX = "=?base64?";
 var BASE64_SENTINEL_SUFFIX = "?=";
@@ -16506,9 +16950,9 @@ function utf8ToBase64(s) {
 function encodeMcpParamValue(value) {
   return needsBase64(value) ? `${BASE64_SENTINEL_PREFIX}${utf8ToBase64(value)}${BASE64_SENTINEL_SUFFIX}` : value;
 }
-function valueAtPath(root, path) {
+function valueAtPath(root, path3) {
   let node2 = root;
-  for (const key of path) {
+  for (const key of path3) {
     if (node2 === null || typeof node2 !== "object") return void 0;
     node2 = node2[key];
   }
@@ -16734,7 +17178,7 @@ function referencePatternsForFormat(format, pattern) {
       referenceSchemas = [email2()];
       break;
     case "uri":
-      referenceSchemas = [url()];
+      referenceSchemas = [url2()];
       break;
     case "date":
       referenceSchemas = [iso_exports.date()];
@@ -16786,7 +17230,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path, vendor, unsupported) {
+function walkProperty(node2, path3, vendor, unsupported) {
   if (!isJsonObject2(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -16794,8 +17238,8 @@ function walkProperty(node2, path, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path}.${key}`);
-  } else unsupported.push(`${path}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path3}.${key}`);
+  } else unsupported.push(`${path3}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -16812,11 +17256,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path3 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path3}[${index}]`));
   if (!isJsonObject2(original) || !isJsonObject2(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path ? `${path}.${key}` : key;
+    const childPath = path3 ? `${path3}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -16902,7 +17346,7 @@ function buildInputRequiredRetryParams(originalParams, responses, requestState) 
 function inputRequiredRoundsExceededMessage(method, maxRounds) {
   return `Multi-round-trip request '${method}' still required input after ${maxRounds} rounds (inputRequired.maxRounds)`;
 }
-function sleep(ms, signal2) {
+function sleep3(ms, signal2) {
   return new Promise((resolve3, reject) => {
     if (signal2?.aborted) {
       reject(signal2.reason instanceof SdkError ? signal2.reason : new SdkError(SdkErrorCode.RequestTimeout, String(signal2.reason)));
@@ -16965,7 +17409,7 @@ async function runInputRequiredDriver(args) {
       } finally {
         round$1.dispose();
       }
-    } else await sleep(REQUEST_STATE_ONLY_LEG_PACING_MS, signal2);
+    } else await sleep3(REQUEST_STATE_ONLY_LEG_PACING_MS, signal2);
     const legOptions = { ...requestOptions.timeout !== void 0 && { timeout: requestOptions.timeout } };
     if (requestOptions.maxTotalTimeout !== void 0) {
       const totalElapsed = Date.now() - startedAt;
@@ -18111,8 +18555,8 @@ var require_content_type = /* @__PURE__ */ __commonJSMin(((exports) => {
   var PARAM_REGEXP = /; *([!#$%&'*+.^_`|~0-9A-Za-z-]+) *= *("(?:[\u000b\u0020\u0021\u0023-\u005b\u005d-\u007e\u0080-\u00ff]|\\[\u000b\u0020-\u00ff])*"|[!#$%&'*+.^_`|~0-9A-Za-z-]+) */g;
   var QESC_REGEXP = /\\([\u000b\u0020-\u00ff])/g;
   var TYPE_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-  exports.parse = parse3;
-  function parse3(string4) {
+  exports.parse = parse4;
+  function parse4(string4) {
     if (!string4) throw new TypeError("argument string is required");
     var header = typeof string4 === "object" ? getcontenttype(string4) : string4;
     if (typeof header !== "string") throw new TypeError("argument string is required to be a string");
@@ -18172,8 +18616,8 @@ function normalizeHeaders(headers) {
 }
 function createFetchWithInit(baseFetch = fetch, baseInit) {
   if (!baseInit) return baseFetch;
-  return async (url2, init) => {
-    return baseFetch(url2, {
+  return async (url3, init) => {
+    return baseFetch(url3, {
       ...baseInit,
       ...init,
       headers: init?.headers ? {
@@ -18195,27 +18639,27 @@ function isWithinOrigin(from, to) {
   if (from.protocol === to.protocol && from.host === to.host) return true;
   return from.protocol === "http:" && to.protocol === "https:" && from.hostname === to.hostname && !from.port && !to.port;
 }
-function redirectTarget(url2, response) {
+function redirectTarget(url3, response) {
   const location = REDIRECT_STATUSES.has(response.status) ? response.headers?.get("location") : void 0;
   if (!location) return void 0;
   try {
-    return new URL(location, url2);
+    return new URL(location, url3);
   } catch {
     return;
   }
 }
 var leftToFetch = /* @__PURE__ */ new WeakSet();
 function fetchLeavingRedirects(baseFetch) {
-  const copy = (url2, init) => baseFetch(url2, init);
+  const copy = (url3, init) => baseFetch(url3, init);
   leftToFetch.add(copy);
   return copy;
 }
 function fetchWithinOrigin(baseFetch) {
   if (leftToFetch.has(baseFetch)) return baseFetch;
-  return async (url2, init) => {
-    if (init?.redirect === "error" || init?.redirect === "manual") return baseFetch(url2, init);
+  return async (url3, init) => {
+    if (init?.redirect === "error" || init?.redirect === "manual") return baseFetch(url3, init);
     const method = (init?.method ?? "GET").toUpperCase();
-    let current = url2;
+    let current = url3;
     for (let followed = 0; ; followed++) {
       const response = await baseFetch(current, {
         ...init,
@@ -18233,12 +18677,12 @@ function fetchWithinOrigin(baseFetch) {
     }
   };
 }
-function unfollowedRedirect(url2, response) {
+function unfollowedRedirect(url3, response) {
   if (response.type === "opaqueredirect") return "Redirect not followed: this runtime does not expose where it points";
-  const target = redirectTarget(response.url || url2, response);
+  const target = redirectTarget(response.url || url3, response);
   if (!target) return void 0;
   target.username = target.password = target.search = target.hash = "";
-  if (target.protocol === "http:" && new URL(response.url || url2).protocol === "https:") {
+  if (target.protocol === "http:" && new URL(response.url || url3).protocol === "https:") {
     target.protocol = "https:";
     return `Redirect from https to plain http not followed; try ${target.href} as the endpoint`;
   }
@@ -20938,10 +21382,10 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     const HEX_DIGITS = "0123456789ABCDEF";
     for (let i2 = 0; i2 < 256; i2++) BYTE_HEX[i2] = "%" + HEX_DIGITS[i2 >> 4] + HEX_DIGITS[i2 & 15];
   }
-  function percentEncodeNonAscii(cp) {
-    if (cp < 2048) return BYTE_HEX[192 | cp >> 6] + BYTE_HEX[128 | cp & 63];
-    if (cp < 65536) return BYTE_HEX[224 | cp >> 12] + BYTE_HEX[128 | cp >> 6 & 63] + BYTE_HEX[128 | cp & 63];
-    return BYTE_HEX[240 | cp >> 18] + BYTE_HEX[128 | cp >> 12 & 63] + BYTE_HEX[128 | cp >> 6 & 63] + BYTE_HEX[128 | cp & 63];
+  function percentEncodeNonAscii(cp2) {
+    if (cp2 < 2048) return BYTE_HEX[192 | cp2 >> 6] + BYTE_HEX[128 | cp2 & 63];
+    if (cp2 < 65536) return BYTE_HEX[224 | cp2 >> 12] + BYTE_HEX[128 | cp2 >> 6 & 63] + BYTE_HEX[128 | cp2 & 63];
+    return BYTE_HEX[240 | cp2 >> 18] + BYTE_HEX[128 | cp2 >> 12 & 63] + BYTE_HEX[128 | cp2 >> 6 & 63] + BYTE_HEX[128 | cp2 & 63];
   }
   function stringArrayToHexStripped(input) {
     let acc = "";
@@ -21082,8 +21526,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i2 = 0; i2 < str.length; i2++) if (str[i2] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path) {
-    let input = path;
+  function removeDotSegments(path3) {
+    let input = path3;
     const output = [];
     let nextSlash = -1;
     let len = 0;
@@ -21281,8 +21725,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   function encodeFragment(input) {
     return encodeComponent(input, isQueryFragmentCharacter);
   }
-  function isEscapeSafe(cp) {
-    return cp >= 48 && cp <= 57 || cp >= 65 && cp <= 90 || cp >= 97 && cp <= 122 || cp === 42 || cp === 43 || cp === 45 || cp === 46 || cp === 47 || cp === 64 || cp === 95;
+  function isEscapeSafe(cp2) {
+    return cp2 >= 48 && cp2 <= 57 || cp2 >= 65 && cp2 <= 90 || cp2 >= 97 && cp2 <= 122 || cp2 === 42 || cp2 === 43 || cp2 === 45 || cp2 === 46 || cp2 === 47 || cp2 === 64 || cp2 === 95;
   }
   function normalizeQueryFragmentEncoding(input) {
     let output = "";
@@ -21421,8 +21865,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path && path !== "/" ? path : void 0;
+      const path3 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path3 && path3 !== "/" ? path3 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -21536,7 +21980,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   }
   function normalize4(uri, options) {
     if (typeof uri === "string") uri = normalizeString(uri, options);
-    else if (typeof uri === "object") uri = parse3(serialize(uri, options), options);
+    else if (typeof uri === "object") uri = parse4(serialize(uri, options), options);
     return uri;
   }
   function resolve3(baseURI, relativeURI, options) {
@@ -21557,8 +22001,8 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   function resolveComponent(base, relative2, options, skipNormalization) {
     const target = {};
     if (!skipNormalization) {
-      base = parse3(serialize(base, options), options);
-      relative2 = parse3(serialize(relative2, options), options);
+      base = parse4(serialize(base, options), options);
+      relative2 = parse4(serialize(relative2, options), options);
     }
     options = options || {};
     if (!options.tolerant && relative2.scheme) {
@@ -21790,7 +22234,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       malformedScheme
     };
   }
-  function parse3(uri, opts) {
+  function parse4(uri, opts) {
     return parseWithStatus(uri, opts).parsed;
   }
   function normalizeString(uri, opts) {
@@ -21825,7 +22269,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     resolveComponent,
     equal,
     serialize,
-    parse: parse3
+    parse: parse4
   };
   module.exports = fastUri;
   module.exports.default = fastUri;
@@ -25525,11 +25969,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list, fs, exportName) {
+  function addFormats2(ajv, list, fs3, exportName) {
     var _a3;
     var _b;
     (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list) ajv.addFormat(f, fs[f]);
+    for (const f of list) ajv.addFormat(f, fs3[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -25624,8 +26068,8 @@ async function random(size) {
   const evenDistCutoff = Math.pow(2, 8) - Math.pow(2, 8) % mask.length;
   let result = "";
   while (result.length < size) {
-    const randomBytes5 = await getRandomValues(size - result.length);
-    for (const randomByte of randomBytes5) {
+    const randomBytes6 = await getRandomValues(size - result.length);
+    for (const randomByte of randomBytes6) {
       if (randomByte < evenDistCutoff) {
         result += mask[randomByte % mask.length];
       }
@@ -25918,20 +26362,20 @@ function isLoopbackHost(hostname) {
   return hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 function assertSecureTokenEndpoint(tokenEndpoint) {
-  const url2 = new URL(String(tokenEndpoint));
-  if (url2.protocol !== "https:" && !isLoopbackHost(url2.hostname)) throw new InsecureTokenEndpointError(url2.href);
-  return url2;
+  const url3 = new URL(String(tokenEndpoint));
+  if (url3.protocol !== "https:" && !isLoopbackHost(url3.hostname)) throw new InsecureTokenEndpointError(url3.href);
+  return url3;
 }
 function deriveApplicationType(redirectUris) {
   for (const raw of redirectUris ?? []) {
-    let url2;
+    let url3;
     try {
-      url2 = new URL(raw);
+      url3 = new URL(raw);
     } catch {
       continue;
     }
-    if (url2.protocol !== "http:" && url2.protocol !== "https:") return "native";
-    if (isLoopbackHost(url2.hostname)) return "native";
+    if (url3.protocol !== "http:" && url3.protocol !== "https:") return "native";
+    if (isLoopbackHost(url3.hostname)) return "native";
   }
   return "web";
 }
@@ -26153,8 +26597,8 @@ async function authInternal(provider, { serverUrl, authorizationCode, iss, scope
 function isHttpsUrl(value) {
   if (!value) return false;
   try {
-    const url2 = new URL(value);
-    return url2.protocol === "https:" && url2.pathname !== "/";
+    const url3 = new URL(value);
+    return url3.protocol === "https:" && url3.pathname !== "/";
   } catch {
     return false;
   }
@@ -26219,14 +26663,14 @@ async function discoverOAuthProtectedResourceMetadata(serverUrl, opts, fetchFn =
   }
   return OAuthProtectedResourceMetadataSchema.parse(await response.json());
 }
-async function fetchWithCorsRetry(url2, headers, fetchFn = fetch) {
+async function fetchWithCorsRetry(url3, headers, fetchFn = fetch) {
   const withinOrigin = fetchWithinOrigin(fetchFn);
   try {
-    return await withinOrigin(url2, { headers });
+    return await withinOrigin(url3, { headers });
   } catch (error2) {
     if (!(error2 instanceof TypeError) || !CORS_IS_POSSIBLE) throw error2;
     if (headers) try {
-      return await withinOrigin(url2, {});
+      return await withinOrigin(url3, {});
     } catch (retryError) {
       if (!(retryError instanceof TypeError)) throw retryError;
       return;
@@ -26238,8 +26682,8 @@ function buildWellKnownPath(wellKnownPrefix, pathname = "", options = {}) {
   if (pathname.endsWith("/")) pathname = pathname.slice(0, -1);
   return options.prependPathname ? `${pathname}/.well-known/${wellKnownPrefix}` : `/.well-known/${wellKnownPrefix}${pathname}`;
 }
-async function tryMetadataDiscovery(url2, protocolVersion, fetchFn = fetch) {
-  return await fetchWithCorsRetry(url2, { "MCP-Protocol-Version": protocolVersion }, fetchFn);
+async function tryMetadataDiscovery(url3, protocolVersion, fetchFn = fetch) {
+  return await fetchWithCorsRetry(url3, { "MCP-Protocol-Version": protocolVersion }, fetchFn);
 }
 function shouldAttemptFallback(response, pathname) {
   if (!response) return true;
@@ -26249,41 +26693,41 @@ function shouldAttemptFallback(response, pathname) {
 async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, opts) {
   const issuer = new URL(serverUrl);
   const protocolVersion = opts?.protocolVersion ?? LATEST_PROTOCOL_VERSION;
-  let url2;
-  if (opts?.metadataUrl) url2 = new URL(opts.metadataUrl);
+  let url3;
+  if (opts?.metadataUrl) url3 = new URL(opts.metadataUrl);
   else {
     const wellKnownPath = buildWellKnownPath(wellKnownType, issuer.pathname);
-    url2 = new URL(wellKnownPath, opts?.metadataServerUrl ?? issuer);
-    url2.search = issuer.search;
+    url3 = new URL(wellKnownPath, opts?.metadataServerUrl ?? issuer);
+    url3.search = issuer.search;
   }
-  let response = await tryMetadataDiscovery(url2, protocolVersion, fetchFn);
+  let response = await tryMetadataDiscovery(url3, protocolVersion, fetchFn);
   if (!opts?.metadataUrl && shouldAttemptFallback(response, issuer.pathname)) response = await tryMetadataDiscovery(new URL(`/.well-known/${wellKnownType}`, issuer), protocolVersion, fetchFn);
   return response;
 }
 function buildDiscoveryUrls(authorizationServerUrl) {
-  const url2 = typeof authorizationServerUrl === "string" ? new URL(authorizationServerUrl) : authorizationServerUrl;
-  const hasPath = url2.pathname !== "/";
+  const url3 = typeof authorizationServerUrl === "string" ? new URL(authorizationServerUrl) : authorizationServerUrl;
+  const hasPath = url3.pathname !== "/";
   const urlsToTry = [];
   if (!hasPath) {
     urlsToTry.push({
-      url: new URL("/.well-known/oauth-authorization-server", url2.origin),
+      url: new URL("/.well-known/oauth-authorization-server", url3.origin),
       type: "oauth"
     }, {
-      url: new URL(`/.well-known/openid-configuration`, url2.origin),
+      url: new URL(`/.well-known/openid-configuration`, url3.origin),
       type: "oidc"
     });
     return urlsToTry;
   }
-  let pathname = url2.pathname;
+  let pathname = url3.pathname;
   if (pathname.endsWith("/")) pathname = pathname.slice(0, -1);
   urlsToTry.push({
-    url: new URL(`/.well-known/oauth-authorization-server${pathname}`, url2.origin),
+    url: new URL(`/.well-known/oauth-authorization-server${pathname}`, url3.origin),
     type: "oauth"
   }, {
-    url: new URL(`/.well-known/openid-configuration${pathname}`, url2.origin),
+    url: new URL(`/.well-known/openid-configuration${pathname}`, url3.origin),
     type: "oidc"
   }, {
-    url: new URL(`${pathname}/.well-known/openid-configuration`, url2.origin),
+    url: new URL(`${pathname}/.well-known/openid-configuration`, url3.origin),
     type: "oidc"
   });
   return urlsToTry;
@@ -29062,7 +29506,7 @@ var withDpop = (session, getToken) => (next) => {
   const resolveSession = typeof session === "function" ? session : () => session;
   return async (input, init) => {
     const method = (init?.method ?? "GET").toUpperCase();
-    const url2 = new URL(input.toString());
+    const url3 = new URL(input.toString());
     const activeSession = await resolveSession();
     if (!activeSession) return next(input, init);
     const makeRequest = async () => {
@@ -29071,7 +29515,7 @@ var withDpop = (session, getToken) => (next) => {
       const headers = new Headers(init?.headers);
       const proof = await activeSession.buildProof({
         htm: method,
-        htu: url2,
+        htu: url3,
         accessToken
       });
       headers.set("Authorization", `DPoP ${accessToken}`);
@@ -29083,12 +29527,12 @@ var withDpop = (session, getToken) => (next) => {
     };
     let response = await makeRequest();
     if (isDpopNonceChallenge(response) && response.headers.has("dpop-nonce")) {
-      activeSession.observeNonce(response, url2);
+      activeSession.observeNonce(response, url3);
       await response.text?.().catch(() => {
       });
       response = await makeRequest();
     }
-    activeSession.observeNonce(response, url2);
+    activeSession.observeNonce(response, url3);
     return response;
   };
 };
@@ -29201,8 +29645,8 @@ var StreamableHTTPClientTransport = class {
   * spec cancellation signal instead of POSTing `notifications/cancelled`.
   */
   hasPerRequestStream = true;
-  constructor(url2, opts) {
-    this._url = url2;
+  constructor(url3, opts) {
+    this._url = url3;
     this._resourceMetadataUrl = void 0;
     this._scope = void 0;
     this._requestInit = opts?.requestInit;
@@ -29272,8 +29716,8 @@ var StreamableHTTPClientTransport = class {
     return this._redirectPolicy === "follow" ? baseFetch : fetchWithinOrigin(baseFetch);
   }
   /** Error text for a redirect `response` that was not followed, or `undefined` for any other response. */
-  _unfollowedRedirect(url2, response) {
-    const text = this._redirectPolicy === "follow" ? void 0 : unfollowedRedirect(url2, response);
+  _unfollowedRedirect(url3, response) {
+    const text = this._redirectPolicy === "follow" ? void 0 : unfollowedRedirect(url3, response);
     return text && `${text} (redirectPolicy: 'same-origin')`;
   }
   async _commonHeaders() {
@@ -29773,7 +30217,7 @@ function boundedFetch(endpoint, shutdown) {
 async function connectAgyMcp(apiBase, broker, signal2) {
   const endpoint = new URL(`${apiBase}/mcp`);
   const client = new Client(
-    { name: "Memroot Antigravity adapter", version: "0.25.2" },
+    { name: "Memroot Antigravity adapter", version: "0.26.0" },
     {
       capabilities: {},
       supportedProtocolVersions: ["2025-11-25"],
@@ -29857,6 +30301,7 @@ function agyBroker(base, config2) {
   });
 }
 async function loginAgy(options) {
+  assertAgentsSupported(["agy"], process.platform);
   assertCredentialStoreAvailable();
   const config2 = await readConfig();
   const base = resolveApiBase(options, config2);

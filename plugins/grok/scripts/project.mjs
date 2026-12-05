@@ -34,6 +34,34 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
+// ../../node_modules/.pnpm/shebang-regex@3.0.0/node_modules/shebang-regex/index.js
+var require_shebang_regex = __commonJS({
+  "../../node_modules/.pnpm/shebang-regex@3.0.0/node_modules/shebang-regex/index.js"(exports, module) {
+    "use strict";
+    module.exports = /^#!(.*)/;
+  }
+});
+
+// ../../node_modules/.pnpm/shebang-command@2.0.0/node_modules/shebang-command/index.js
+var require_shebang_command = __commonJS({
+  "../../node_modules/.pnpm/shebang-command@2.0.0/node_modules/shebang-command/index.js"(exports, module) {
+    "use strict";
+    var shebangRegex = require_shebang_regex();
+    module.exports = (string = "") => {
+      const match2 = string.match(shebangRegex);
+      if (!match2) {
+        return null;
+      }
+      const [path3, argument] = match2[0].replace(/#! ?/, "").split(" ");
+      const binary = path3.split("/").pop();
+      if (binary === "env") {
+        return argument;
+      }
+      return argument ? `${binary} ${argument}` : binary;
+    };
+  }
+});
+
 // ../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/internal/debug.js
 var require_debug = __commonJS({
   "../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/internal/debug.js"(exports, module) {
@@ -543,7 +571,7 @@ var require_parse = __commonJS({
   "../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/functions/parse.js"(exports, module) {
     "use strict";
     var SemVer = require_semver();
-    var parse2 = (version2, options, throwErrors = false) => {
+    var parse3 = (version2, options, throwErrors = false) => {
       if (version2 instanceof SemVer) {
         return version2;
       }
@@ -556,7 +584,7 @@ var require_parse = __commonJS({
         throw er;
       }
     };
-    module.exports = parse2;
+    module.exports = parse3;
   }
 });
 
@@ -564,9 +592,9 @@ var require_parse = __commonJS({
 var require_valid = __commonJS({
   "../../node_modules/.pnpm/semver@7.8.6/node_modules/semver/functions/valid.js"(exports, module) {
     "use strict";
-    var parse2 = require_parse();
+    var parse3 = require_parse();
     var valid3 = (version2, options) => {
-      const v = parse2(version2, options);
+      const v = parse3(version2, options);
       return v ? v.version : null;
     };
     module.exports = valid3;
@@ -575,8 +603,8 @@ var require_valid = __commonJS({
 
 // src/project/command.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
-import { existsSync as existsSync3, lstatSync as lstatSync7, rmSync as rmSync5, statSync } from "node:fs";
-import { join as join14, normalize as normalize3, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync3, lstatSync as lstatSync8, rmSync as rmSync5, statSync } from "node:fs";
+import { join as join15, normalize as normalize3, resolve as resolve2 } from "node:path";
 
 // src/plugin/node-util-compat.ts
 var node_util_compat_exports = {};
@@ -660,10 +688,10 @@ function isLoopbackHostname(hostname) {
 }
 function isAllowedApiBase(value) {
   try {
-    const url = new URL(value);
-    if (url.username || url.password || url.search || url.hash) return false;
-    if (url.protocol === "https:") return true;
-    return url.protocol === "http:" && isLoopbackHostname(url.hostname);
+    const url2 = new URL(value);
+    if (url2.username || url2.password || url2.search || url2.hash) return false;
+    if (url2.protocol === "https:") return true;
+    return url2.protocol === "http:" && isLoopbackHostname(url2.hostname);
   } catch {
     return false;
   }
@@ -692,12 +720,78 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize } from "node:path";
+
+// src/platform/paths.ts
+import nodePath from "node:path";
+function windows(api) {
+  return api.sep === "\\";
+}
+function comparable(path3, api) {
+  return windows(api) ? windowsSpelling(path3).toLowerCase() : path3;
+}
+function windowsSpelling(path3) {
+  const unified = path3.replaceAll("/", "\\");
+  if (/^\\\\\?\\unc\\/iu.test(unified))
+    return `\\\\${unified.slice("\\\\?\\UNC\\".length)}`;
+  if (unified.startsWith("\\\\?\\")) return unified.slice("\\\\?\\".length);
+  return unified;
+}
+function isFullyQualified(path3, api = nodePath) {
+  if (!windows(api)) return path3.startsWith("/");
+  return /^[A-Za-z]:[\\/]/u.test(path3) || /^[\\/]{2}[^\\/]/u.test(path3);
+}
+function isBelow(path3, root, api = nodePath) {
+  if (!root) return false;
+  return comparable(path3, api).startsWith(comparable(`${root}${api.sep}`, api));
+}
+
+// src/platform/rename.ts
+import { renameSync } from "node:fs";
+import { rename } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+var TRANSIENT = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function renameRetryDelays(platform, synchronous) {
+  if (platform !== "win32") return [];
+  return synchronous ? [10, 20, 40, 80, 160, 320] : [10, 20, 40, 80, 160, 320, 640, 1280, 1280];
+}
+function retryDelay(error, attempt, delays) {
+  const code = error?.code;
+  return code && TRANSIENT.has(code) ? delays[attempt] : void 0;
+}
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function replaceFileSync(from, to) {
+  const delays = renameRetryDelays(process.platform, true);
+  for (let attempt = 0; ; attempt++)
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const delay = retryDelay(error, attempt, delays);
+      if (delay === void 0) throw error;
+      pause(delay);
+    }
+}
+async function replaceFile(from, to) {
+  const delays = renameRetryDelays(process.platform, false);
+  for (let attempt = 0; ; attempt++)
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const delay = retryDelay(error, attempt, delays);
+      if (delay === void 0) throw error;
+      await sleep(delay);
+    }
+}
+
+// src/state/paths.ts
 var UnsafePathError = class extends Error {
   constructor(code = "UNSAFE_PATH") {
     super(`${code}: refusing an unexpected file type or symbolic link.`);
@@ -730,19 +824,18 @@ function memrootConfigDir() {
 function consentPath() {
   return join(memrootConfigDir(), "capture.json");
 }
-function assertRealDirectory(path) {
-  const info = lstatSync(path);
+function assertRealDirectory(path3) {
+  const info = lstatSync(path3);
   if (info.isSymbolicLink() || !info.isDirectory()) throw new UnsafePathError();
 }
-function ensurePrivateDir(path, boundary, checkRoot = false) {
-  const target = normalize(path);
+function ensurePrivateDir(path3, boundary, checkRoot = false) {
+  const target = normalize(path3);
   const root = normalize(boundary);
-  if (target !== root && !target.startsWith(`${root}/`))
-    throw new UnsafePathError();
+  if (target !== root && !isBelow(target, root)) throw new UnsafePathError();
   mkdirSync(target, { recursive: true, mode: 448 });
   let current = target;
   for (; ; ) {
-    if (current === root) {
+    if (!isBelow(current, root)) {
       if (checkRoot) assertRealDirectory(current);
       break;
     }
@@ -754,16 +847,16 @@ function ensurePrivateDir(path, boundary, checkRoot = false) {
 }
 function stateSubdir(...parts) {
   const { boundary, dir } = stateBoundary();
-  const path = join(dir, ...parts);
-  ensurePrivateDir(path, boundary, boundary === dir);
-  return path;
+  const path3 = join(dir, ...parts);
+  ensurePrivateDir(path3, boundary, boundary === dir);
+  return path3;
 }
-function readPrivateFile(path, maxBytes = 16 * 1024 * 1024) {
-  return readPrivateBytes(path, maxBytes).bytes.toString("utf8");
+function readPrivateFile(path3, maxBytes = 16 * 1024 * 1024) {
+  return readPrivateBytes(path3, maxBytes).bytes.toString("utf8");
 }
-function readPrivateBytes(path, maxBytes = 16 * 1024 * 1024) {
+function readPrivateBytes(path3, maxBytes = 16 * 1024 * 1024) {
   const fd = openSync(
-    path,
+    path3,
     constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)
   );
   try {
@@ -775,9 +868,9 @@ function readPrivateBytes(path, maxBytes = 16 * 1024 * 1024) {
     closeSync(fd);
   }
 }
-function readPrivateFileIfExists(path, maxBytes) {
+function readPrivateFileIfExists(path3, maxBytes) {
   try {
-    return readPrivateFile(path, maxBytes);
+    return readPrivateFile(path3, maxBytes);
   } catch (error) {
     if (error.code === "ENOENT") return void 0;
     if (error.code === "ELOOP")
@@ -785,23 +878,23 @@ function readPrivateFileIfExists(path, maxBytes) {
     throw error;
   }
 }
-function writePrivateFileAtomic(path, content, mode) {
-  const temporary = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+function writePrivateFileAtomic(path3, content, mode) {
+  const temporary = `${path3}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     writeFileSync(temporary, content, { flag: "wx", mode: 384 });
     if (mode !== void 0) chmodSync(temporary, mode);
-    renameSync(temporary, path);
+    replaceFileSync(temporary, path3);
   } finally {
     rmSync(temporary, { force: true });
   }
 }
-function removeFile(path) {
-  rmSync(path, { force: true });
+function removeFile(path3) {
+  rmSync(path3, { force: true });
 }
-function listFiles(path) {
+function listFiles(path3) {
   try {
-    assertRealDirectory(path);
-    return readdirSync(path).sort();
+    assertRealDirectory(path3);
+    return readdirSync(path3).sort();
   } catch (error) {
     if (error.code === "ENOENT") return [];
     throw error;
@@ -913,6 +1006,7 @@ function spawnWorker() {
     const child = spawn(process.execPath, [worker], {
       detached: true,
       stdio: "ignore",
+      windowsHide: true,
       env: { ...process.env, MEMROOT_CAPTURE_WORKER: "1" }
     });
     child.on("error", () => {
@@ -954,7 +1048,6 @@ import {
   mkdirSync as mkdirSync2,
   openSync as openSync2,
   readFileSync as readFileSync2,
-  renameSync as renameSync2,
   rmSync as rmSync2,
   writeFileSync as writeFileSync2,
   writeSync
@@ -963,7 +1056,7 @@ import { dirname as dirname3, join as join3 } from "node:path";
 var LOCK_STALE_MS = 5e3;
 var LOCK_TRIES = 40;
 var TMP_STALE_MS = 6e4;
-function pause(ms) {
+function pause2(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 function withConfigLock(fileName, update3) {
@@ -985,7 +1078,7 @@ function withConfigLock(fileName, update3) {
           rmSync2(lock, { recursive: true, force: true });
       } catch {
       }
-      pause(25);
+      pause2(25);
     }
   }
   try {
@@ -1002,7 +1095,7 @@ function withConfigLock(fileName, update3) {
 function persistConfigJson(fileName, value) {
   const directory = memrootConfigDir();
   ensurePrivateDir(directory, dirname3(directory), false);
-  const path = join3(directory, fileName);
+  const path3 = join3(directory, fileName);
   try {
     const now = Date.now();
     for (const name of listFiles(directory))
@@ -1014,7 +1107,7 @@ function persistConfigJson(fileName, value) {
         }
   } catch {
   }
-  const temporary = `${path}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
+  const temporary = `${path3}.${process.pid}.${randomBytes2(4).toString("hex")}.tmp`;
   try {
     const fd = openSync2(temporary, "wx", 384);
     try {
@@ -1025,15 +1118,7 @@ function persistConfigJson(fileName, value) {
     } finally {
       closeSync2(fd);
     }
-    for (let attempt = 0; ; attempt++)
-      try {
-        renameSync2(temporary, path);
-        break;
-      } catch (error) {
-        const code = error.code;
-        if (attempt >= 5 || code !== "EPERM" && code !== "EBUSY") throw error;
-        pause(20);
-      }
+    replaceFileSync(temporary, path3);
   } finally {
     rmSync2(temporary, { force: true });
   }
@@ -1041,7 +1126,7 @@ function persistConfigJson(fileName, value) {
 
 // src/project/selection.ts
 import { randomUUID } from "node:crypto";
-import { lstatSync as lstatSync3, renameSync as renameSync3 } from "node:fs";
+import { lstatSync as lstatSync3, renameSync as renameSync2 } from "node:fs";
 import { join as join4 } from "node:path";
 var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
@@ -1052,8 +1137,8 @@ function projectSelectionPath() {
 }
 function normalizeApiBase(apiBase) {
   try {
-    const url = new URL(apiBase);
-    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+    const url2 = new URL(apiBase);
+    return `${url2.protocol}//${url2.host}${url2.pathname.replace(/\/+$/, "")}`;
   } catch {
     return apiBase.replace(/\/+$/, "");
   }
@@ -1148,7 +1233,7 @@ function migrateLegacyDefaults() {
       } catch {
       }
       if (adopted > 0) persist(store);
-      renameSync3(legacy, `${legacy}.migrated`);
+      renameSync2(legacy, `${legacy}.migrated`);
       return true;
     });
   } catch {
@@ -1213,9 +1298,9 @@ function projectFoldersPath() {
   return join5(memrootConfigDir(), PROJECT_FOLDERS_FILE);
 }
 var FOLD_CASE = process.platform === "win32";
-function folderContains(folder, path, options) {
+function folderContains(folder, path3, options) {
   const a2 = options.foldCase ? folder.toLowerCase() : folder;
-  const b = options.foldCase ? path.toLowerCase() : path;
+  const b = options.foldCase ? path3.toLowerCase() : path3;
   if (a2 === b) return true;
   const prefix = a2.endsWith(options.separator) ? a2 : `${a2}${options.separator}`;
   return b.startsWith(prefix);
@@ -1241,8 +1326,8 @@ function applicableBinding(bindings, scope, options) {
   return best && { binding: best.binding, via: best.via };
 }
 var match = { foldCase: FOLD_CASE, separator: sep };
-function canonicalFolder(path) {
-  const absolute = normalize2(resolve(path));
+function canonicalFolder(path3) {
+  const absolute = normalize2(resolve(path3));
   let head = absolute;
   for (let i2 = 0; i2 < MAX_WALK; i2++) {
     try {
@@ -1257,11 +1342,11 @@ function canonicalFolder(path) {
   }
   return absolute;
 }
-function smallFile(path) {
+function smallFile(path3) {
   try {
-    const info = lstatSync4(path);
+    const info = lstatSync4(path3);
     if (!info.isFile() || info.size > 4096) return void 0;
-    return readFileSync3(path, "utf8");
+    return readFileSync3(path3, "utf8");
   } catch {
     return void 0;
   }
@@ -1321,8 +1406,8 @@ function worktreeMain(dir, dotGit) {
   }
   return dirname4(commonDir);
 }
-function bindingFolder(path) {
-  const scope = folderScope(canonicalFolder(path));
+function bindingFolder(path3) {
+  const scope = folderScope(canonicalFolder(path3));
   const folder = scope.main?.path ?? scope.cwd;
   const root = scope.main?.root ?? scope.top;
   return {
@@ -1467,7 +1552,7 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.25.2"} project`;
+  return `npx -y memroot@${"0.26.0"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
@@ -1504,13 +1589,13 @@ function listJobIds() {
 }
 
 // src/connection/auth.ts
-import { spawn as spawn2 } from "node:child_process";
-import { createHash, randomBytes as randomBytes4 } from "node:crypto";
+import { spawn as spawn3 } from "node:child_process";
+import { createHash as createHash2, randomBytes as randomBytes5 } from "node:crypto";
 import { mkdtempSync, rmSync as rmSync4, writeFileSync as writeFileSync4 } from "node:fs";
 import { createServer, request as httpRequest2 } from "node:http";
 import { request as httpsRequest2 } from "node:https";
 import { tmpdir } from "node:os";
-import { join as join13 } from "node:path";
+import { join as join14, win32 as win323 } from "node:path";
 
 // ../../node_modules/.pnpm/@clack+core@1.6.0/node_modules/@clack/core/dist/index.mjs
 import { stdout, stdin } from "node:process";
@@ -1680,7 +1765,7 @@ var getClosingCode = (openingCode) => {
   return void 0;
 };
 var wrapAnsiCode = (code) => `${ESC}${ANSI_CSI}${code}${ANSI_SGR_TERMINATOR}`;
-var wrapAnsiHyperlink = (url) => `${ESC}${ANSI_ESCAPE_LINK}${url}${ANSI_ESCAPE_BELL}`;
+var wrapAnsiHyperlink = (url2) => `${ESC}${ANSI_ESCAPE_LINK}${url2}${ANSI_ESCAPE_BELL}`;
 var wrapWord = (rows, word, columns) => {
   const characters = word[Symbol.iterator]();
   let isInsideEscape = false;
@@ -2437,10 +2522,10 @@ function prepareHeaders(input) {
   }
   return headers;
 }
-function signal(url, value) {
+function signal(url2, value) {
   if (value !== void 0) {
     if (typeof value === "function") {
-      value = value(url.href);
+      value = value(url2.href);
     }
     if (!(value instanceof AbortSignal)) {
       throw CodedTypeError('"options.signal" must return or be an instance of AbortSignal', ERR_INVALID_ARG_TYPE);
@@ -2455,48 +2540,48 @@ function replaceDoubleSlash(pathname) {
   }
   return pathname;
 }
-function prependWellKnown(url, wellKnown, allowTerminatingSlash = false) {
-  if (url.pathname === "/") {
-    url.pathname = wellKnown;
+function prependWellKnown(url2, wellKnown, allowTerminatingSlash = false) {
+  if (url2.pathname === "/") {
+    url2.pathname = wellKnown;
   } else {
-    url.pathname = replaceDoubleSlash(`${wellKnown}/${allowTerminatingSlash ? url.pathname : url.pathname.replace(/(\/)$/, "")}`);
+    url2.pathname = replaceDoubleSlash(`${wellKnown}/${allowTerminatingSlash ? url2.pathname : url2.pathname.replace(/(\/)$/, "")}`);
   }
-  return url;
+  return url2;
 }
-function appendWellKnown(url, wellKnown) {
-  url.pathname = replaceDoubleSlash(`${url.pathname}/${wellKnown}`);
-  return url;
+function appendWellKnown(url2, wellKnown) {
+  url2.pathname = replaceDoubleSlash(`${url2.pathname}/${wellKnown}`);
+  return url2;
 }
 async function performDiscovery(input, urlName, transform, options) {
   if (!(input instanceof URL)) {
     throw CodedTypeError(`"${urlName}" must be an instance of URL`, ERR_INVALID_ARG_TYPE);
   }
   checkProtocol(input, options?.[allowInsecureRequests] !== true);
-  const url = transform(new URL(input.href));
+  const url2 = transform(new URL(input.href));
   const headers = prepareHeaders(options?.headers);
   headers.set("accept", "application/json");
-  return (options?.[customFetch] || fetch)(url.href, {
+  return (options?.[customFetch] || fetch)(url2.href, {
     body: void 0,
     headers: Object.fromEntries(headers.entries()),
     method: "GET",
     redirect: "manual",
-    signal: signal(url, options?.signal)
+    signal: signal(url2, options?.signal)
   });
 }
 async function discoveryRequest(issuerIdentifier, options) {
-  return performDiscovery(issuerIdentifier, "issuerIdentifier", (url) => {
+  return performDiscovery(issuerIdentifier, "issuerIdentifier", (url2) => {
     switch (options?.algorithm) {
       case void 0:
       case "oidc":
-        appendWellKnown(url, ".well-known/openid-configuration");
+        appendWellKnown(url2, ".well-known/openid-configuration");
         break;
       case "oauth2":
-        prependWellKnown(url, ".well-known/oauth-authorization-server");
+        prependWellKnown(url2, ".well-known/oauth-authorization-server");
         break;
       default:
         throw CodedTypeError('"options.algorithm" must be "oidc" (default), or "oauth2"', ERR_INVALID_ARG_VALUE);
     }
-    return url;
+    return url2;
   }, options);
 }
 function assertNumber(input, allow0, it, code, cause) {
@@ -2602,28 +2687,28 @@ function None() {
     body.set("client_id", client.client_id);
   };
 }
-var URLParse = URL.parse ? (url, base) => URL.parse(url, base) : (url, base) => {
+var URLParse = URL.parse ? (url2, base) => URL.parse(url2, base) : (url2, base) => {
   try {
-    return new URL(url, base);
+    return new URL(url2, base);
   } catch {
     return null;
   }
 };
-function checkProtocol(url, enforceHttps) {
-  if (enforceHttps && url.protocol !== "https:") {
-    throw OPE("only requests to HTTPS are allowed", HTTP_REQUEST_FORBIDDEN, url);
+function checkProtocol(url2, enforceHttps) {
+  if (enforceHttps && url2.protocol !== "https:") {
+    throw OPE("only requests to HTTPS are allowed", HTTP_REQUEST_FORBIDDEN, url2);
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw OPE("only HTTP and HTTPS requests are allowed", REQUEST_PROTOCOL_FORBIDDEN, url);
+  if (url2.protocol !== "https:" && url2.protocol !== "http:") {
+    throw OPE("only HTTP and HTTPS requests are allowed", REQUEST_PROTOCOL_FORBIDDEN, url2);
   }
 }
 function validateEndpoint(value, endpoint, useMtlsAlias, enforceHttps) {
-  let url;
-  if (typeof value !== "string" || !(url = URLParse(value))) {
+  let url2;
+  if (typeof value !== "string" || !(url2 = URLParse(value))) {
     throw OPE(`authorization server metadata does not contain a valid ${useMtlsAlias ? `"as.mtls_endpoint_aliases.${endpoint}"` : `"as.${endpoint}"`}`, value === void 0 ? MISSING_SERVER_METADATA : INVALID_SERVER_METADATA, { attribute: useMtlsAlias ? `mtls_endpoint_aliases.${endpoint}` : endpoint });
   }
-  checkProtocol(url, enforceHttps);
-  return url;
+  checkProtocol(url2, enforceHttps);
+  return url2;
 }
 function resolveEndpoint(as, endpoint, useMtlsAlias, enforceHttps) {
   if (useMtlsAlias && as.mtls_endpoint_aliases && endpoint in as.mtls_endpoint_aliases) {
@@ -2794,28 +2879,28 @@ function assertDPoP(option) {
 function getContentType(input) {
   return input.headers.get("content-type")?.split(";")[0];
 }
-async function authenticatedRequest(as, client, clientAuthentication, url, body, headers, options) {
+async function authenticatedRequest(as, client, clientAuthentication, url2, body, headers, options) {
   await clientAuthentication(as, client, body, headers);
   headers.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
-  return (options?.[customFetch] || fetch)(url.href, {
+  return (options?.[customFetch] || fetch)(url2.href, {
     body,
     headers: Object.fromEntries(headers.entries()),
     method: "POST",
     redirect: "manual",
-    signal: signal(url, options?.signal)
+    signal: signal(url2, options?.signal)
   });
 }
 async function tokenEndpointRequest(as, client, clientAuthentication, grantType, parameters, options) {
-  const url = resolveEndpoint(as, "token_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
+  const url2 = resolveEndpoint(as, "token_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
   parameters.set("grant_type", grantType);
   const headers = prepareHeaders(options?.headers);
   headers.set("accept", "application/json");
   if (options?.DPoP !== void 0) {
     assertDPoP(options.DPoP);
-    await options.DPoP.addProof(url, headers, "POST");
+    await options.DPoP.addProof(url2, headers, "POST");
   }
-  const response = await authenticatedRequest(as, client, clientAuthentication, url, parameters, headers, options);
-  options?.DPoP?.cacheNonce(response, url);
+  const response = await authenticatedRequest(as, client, clientAuthentication, url2, parameters, headers, options);
+  options?.DPoP?.cacheNonce(response, url2);
   return response;
 }
 async function refreshTokenGrantRequest(as, client, clientAuthentication, refreshToken, options) {
@@ -3113,12 +3198,12 @@ async function revocationRequest(as, client, clientAuthentication, token, option
   assertAs(as);
   assertClient(client);
   assertString(token, '"token"');
-  const url = resolveEndpoint(as, "revocation_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
+  const url2 = resolveEndpoint(as, "revocation_endpoint", client.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
   const body = new URLSearchParams(options?.additionalParameters);
   body.set("token", token);
   const headers = prepareHeaders(options?.headers);
   headers.delete("accept");
-  return authenticatedRequest(as, client, clientAuthentication, url, body, headers, options);
+  return authenticatedRequest(as, client, clientAuthentication, url2, body, headers, options);
 }
 async function processRevocationResponse(response) {
   if (!looseInstanceOf(response, Response)) {
@@ -3306,26 +3391,26 @@ function validateAuthResponse(as, client, parameters, expectedState) {
 }
 async function dynamicClientRegistrationRequest(as, metadata, options) {
   assertAs(as);
-  const url = resolveEndpoint(as, "registration_endpoint", metadata.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
+  const url2 = resolveEndpoint(as, "registration_endpoint", metadata.use_mtls_endpoint_aliases, options?.[allowInsecureRequests] !== true);
   const headers = prepareHeaders(options?.headers);
   headers.set("accept", "application/json");
   headers.set("content-type", "application/json");
   const method = "POST";
   if (options?.DPoP) {
     assertDPoP(options.DPoP);
-    await options.DPoP.addProof(url, headers, method, options.initialAccessToken);
+    await options.DPoP.addProof(url2, headers, method, options.initialAccessToken);
   }
   if (options?.initialAccessToken) {
     headers.set("authorization", `${headers.has("dpop") ? "DPoP" : "Bearer"} ${options.initialAccessToken}`);
   }
-  const response = await (options?.[customFetch] || fetch)(url.href, {
+  const response = await (options?.[customFetch] || fetch)(url2.href, {
     body: JSON.stringify(metadata),
     headers: Object.fromEntries(headers.entries()),
     method,
     redirect: "manual",
-    signal: signal(url, options?.signal)
+    signal: signal(url2, options?.signal)
   });
-  options?.DPoP?.cacheNonce(response, url);
+  options?.DPoP?.cacheNonce(response, url2);
   return response;
 }
 async function processDynamicClientRegistrationResponse(response) {
@@ -3368,14 +3453,7 @@ var _expectedIssuer = /* @__PURE__ */ Symbol();
 
 // src/state/config.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import {
-  chmod,
-  lstat as lstat2,
-  readFile as readFile2,
-  rename as rename2,
-  rm as rm2,
-  writeFile as writeFile2
-} from "node:fs/promises";
+import { chmod, lstat as lstat2, readFile as readFile2, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join10 } from "node:path";
 
 // src/state/lock.ts
@@ -3383,7 +3461,7 @@ import { randomBytes as randomBytes3 } from "node:crypto";
 import {
   lstatSync as lstatSync5,
   mkdirSync as mkdirSync3,
-  renameSync as renameSync4,
+  renameSync as renameSync3,
   rmSync as rmSync3,
   writeFileSync as writeFileSync3
 } from "node:fs";
@@ -3400,12 +3478,12 @@ function processAlive(pid) {
     return error.code === "EPERM";
   }
 }
-function readOwnerFile(path) {
-  return readPrivateFile(join8(path, "owner.json"), 64 * 1024);
+function readOwnerFile(path3) {
+  return readPrivateFile(join8(path3, "owner.json"), 64 * 1024);
 }
-function readOwner(path) {
+function readOwner(path3) {
   try {
-    const value = JSON.parse(readOwnerFile(path));
+    const value = JSON.parse(readOwnerFile(path3));
     const createdAt = typeof value.createdAt === "string" ? Date.parse(value.createdAt) : NaN;
     if (typeof value.pid !== "number" || Number.isNaN(createdAt))
       return void 0;
@@ -3419,34 +3497,34 @@ function readOwner(path) {
     return void 0;
   }
 }
-function isStale(path, staleMs) {
+function isStale(path3, staleMs) {
   let info;
   try {
-    info = lstatSync5(path);
+    info = lstatSync5(path3);
   } catch {
     return false;
   }
   if (info.isSymbolicLink() || !info.isDirectory()) return true;
-  const owner = readOwner(path);
+  const owner = readOwner(path3);
   if (!owner) return Date.now() - info.mtimeMs > staleMs;
   if (!processAlive(owner.pid)) return true;
   return Date.now() - owner.heartbeatAt > staleMs;
 }
 var held = /* @__PURE__ */ new Map();
-function tryMkdir(path) {
+function tryMkdir(path3) {
   try {
-    mkdirSync3(path, { mode: 448 });
+    mkdirSync3(path3, { mode: 448 });
   } catch (error) {
     if (error.code === "EEXIST") return false;
     throw error;
   }
   const token = randomBytes3(8).toString("hex");
-  held.set(path, { ino: lstatSync5(path).ino, token });
-  writeOwner(path, (/* @__PURE__ */ new Date()).toISOString(), token);
+  held.set(path3, { ino: lstatSync5(path3).ino, token });
+  writeOwner(path3, (/* @__PURE__ */ new Date()).toISOString(), token);
   return true;
 }
-function writeOwner(path, createdAt, token) {
-  const temporary = join8(path, `owner.${process.pid}.${token}.tmp`);
+function writeOwner(path3, createdAt, token) {
+  const temporary = join8(path3, `owner.${process.pid}.${token}.tmp`);
   writeFileSync3(
     temporary,
     JSON.stringify({
@@ -3457,55 +3535,55 @@ function writeOwner(path, createdAt, token) {
     }),
     { mode: 384 }
   );
-  renameSync4(temporary, join8(path, "owner.json"));
+  replaceFileSync(temporary, join8(path3, "owner.json"));
 }
-function readToken(path) {
+function readToken(path3) {
   try {
-    const value = JSON.parse(readOwnerFile(path));
+    const value = JSON.parse(readOwnerFile(path3));
     return typeof value.token === "string" ? value.token : void 0;
   } catch {
     return void 0;
   }
 }
-function stillOurs(path) {
-  const mine = held.get(path);
+function stillOurs(path3) {
+  const mine = held.get(path3);
   if (!mine) return false;
   try {
-    return lstatSync5(path).ino === mine.ino && readToken(path) === mine.token;
+    return lstatSync5(path3).ino === mine.ino && readToken(path3) === mine.token;
   } catch {
     return false;
   }
 }
 function heartbeat(name) {
-  const path = lockPath(name);
-  const mine = held.get(path);
-  const owner = readOwner(path);
-  if (!mine || !owner || !stillOurs(path)) {
-    held.delete(path);
+  const path3 = lockPath(name);
+  const mine = held.get(path3);
+  const owner = readOwner(path3);
+  if (!mine || !owner || !stillOurs(path3)) {
+    held.delete(path3);
     return false;
   }
   try {
-    writeOwner(path, new Date(owner.createdAt).toISOString(), mine.token);
+    writeOwner(path3, new Date(owner.createdAt).toISOString(), mine.token);
   } catch {
-    held.delete(path);
+    held.delete(path3);
     return false;
   }
-  if (!stillOurs(path)) {
-    held.delete(path);
+  if (!stillOurs(path3)) {
+    held.delete(path3);
     return false;
   }
   return true;
 }
-function clearStale(path, staleMs) {
-  const tombstone = `${path}.stale-${process.pid}-${randomBytes3(4).toString("hex")}`;
+function clearStale(path3, staleMs) {
+  const tombstone = `${path3}.stale-${process.pid}-${randomBytes3(4).toString("hex")}`;
   try {
-    renameSync4(path, tombstone);
+    renameSync3(path3, tombstone);
   } catch {
     return;
   }
   if (!isStale(tombstone, staleMs)) {
     try {
-      renameSync4(tombstone, path);
+      renameSync3(tombstone, path3);
       return;
     } catch {
     }
@@ -3513,23 +3591,23 @@ function clearStale(path, staleMs) {
   rmSync3(tombstone, { recursive: true, force: true });
 }
 async function acquireLock(name, options) {
-  const path = lockPath(name);
+  const path3 = lockPath(name);
   const deadline = Date.now() + (options.waitMs ?? 0);
   let cleanups = 0;
   for (; ; ) {
     if (options.signal?.aborted) return void 0;
-    if (tryMkdir(path)) {
+    if (tryMkdir(path3)) {
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        if (stillOurs(path)) rmSync3(path, { recursive: true, force: true });
-        held.delete(path);
+        if (stillOurs(path3)) rmSync3(path3, { recursive: true, force: true });
+        held.delete(path3);
       };
     }
-    if (cleanups < 3 && isStale(path, options.staleMs)) {
+    if (cleanups < 3 && isStale(path3, options.staleMs)) {
       cleanups++;
-      clearStale(path, options.staleMs);
+      clearStale(path3, options.staleMs);
       continue;
     }
     if (Date.now() >= deadline) return void 0;
@@ -3562,7 +3640,6 @@ import {
   mkdir,
   readdir,
   readFile,
-  rename,
   rm,
   writeFile
 } from "node:fs/promises";
@@ -3576,14 +3653,14 @@ function dataDirectory() {
     );
   return join9(base, "memroot");
 }
-async function safeDirectory(path) {
+async function safeDirectory(path3) {
   const boundary = dataDirectory();
-  if (path !== boundary && path.startsWith(`${boundary}/`))
-    await safeDirectory(dirname6(path));
-  await mkdir(path, { recursive: true, mode: 448 });
-  const info = await lstat(path);
+  if (path3 !== boundary && isBelow(path3, boundary))
+    await safeDirectory(dirname6(path3));
+  await mkdir(path3, { recursive: true, mode: 448 });
+  const info = await lstat(path3);
   if (!info.isDirectory() || info.isSymbolicLink())
-    throw new Error(`UNSAFE_PATH: Expected a real directory at ${path}.`);
+    throw new Error(`UNSAFE_PATH: Expected a real directory at ${path3}.`);
 }
 
 // src/state/config.ts
@@ -3623,13 +3700,13 @@ async function migrateLegacy(record, raw) {
   return { schemaVersion: 1 };
 }
 async function readConfig() {
-  const path = configPath();
+  const path3 = configPath();
   let raw;
   try {
-    const info = await lstat2(path);
+    const info = await lstat2(path3);
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error("INVALID_CONFIG: Expected a regular config file.");
-    raw = await readFile2(path, "utf8");
+    raw = await readFile2(path3, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return { schemaVersion: 1 };
@@ -3695,30 +3772,67 @@ async function readConfig() {
   const registration = record.agyMcpRegistration;
   if (registration && typeof registration === "object" && !Array.isArray(registration)) {
     const value2 = registration;
-    if (typeof value2.command === "string" && value2.command.startsWith("/") && value2.command.length <= 4096 && !value2.command.includes("\0") && typeof value2.script === "string" && value2.script.startsWith("/") && value2.script.length <= 4096 && !value2.script.includes("\0"))
+    if (typeof value2.command === "string" && isFullyQualified(value2.command) && value2.command.length <= 4096 && !value2.command.includes("\0") && typeof value2.script === "string" && isFullyQualified(value2.script) && value2.script.length <= 4096 && !value2.script.includes("\0"))
       config.agyMcpRegistration = {
         command: value2.command,
         script: value2.script
       };
+  }
+  const connected = record.captureConnectedAt;
+  if (connected && typeof connected === "object" && !Array.isArray(connected)) {
+    const value2 = connected;
+    if (typeof value2.apiBase === "string" && isAllowedApiBase(value2.apiBase) && typeof value2.at === "string" && Number.isFinite(Date.parse(value2.at)))
+      config.captureConnectedAt = { apiBase: value2.apiBase, at: value2.at };
   }
   return config;
 }
 async function writeConfig(config) {
   const directory = configDirectory();
   await safeDirectory(directory);
-  const path = configPath();
-  const temporary = `${path}.${randomUUID3()}.tmp`;
+  const path3 = configPath();
+  const temporary = `${path3}.${randomUUID3()}.tmp`;
   try {
     await writeFile2(temporary, `${JSON.stringify(config, null, 2)}
 `, {
       flag: "wx",
       mode: 384
     });
-    await rename2(temporary, path);
-    await chmod(path, 384);
+    await replaceFile(temporary, path3);
+    await chmod(path3, 384);
   } finally {
     await rm2(temporary, { force: true });
   }
+}
+
+// src/platform/spawn.ts
+import { win32 } from "node:path";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/index.js
+import cp from "node:child_process";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/parse.js
+import path2 from "node:path";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/util/command.js
+import fs from "node:fs";
+import path from "node:path";
+import url from "node:url";
+var isWin = process.platform === "win32";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/util/shebang.js
+var import_shebang_command = __toESM(require_shebang_command(), 1);
+import fs2 from "node:fs";
+
+// ../../node_modules/.pnpm/cross-spawn@8.0.0/node_modules/cross-spawn/src/parse.js
+var isWin2 = process.platform === "win32";
+
+// src/platform/spawn.ts
+function windowsSystem32() {
+  const root = process.env.SystemRoot ?? process.env.windir;
+  return win32.join(
+    root && /^[A-Za-z]:\\/u.test(root) ? root : "C:\\Windows",
+    "System32"
+  );
 }
 
 // src/commands/global-cli.ts
@@ -3741,19 +3855,249 @@ function agyAccount(apiBase) {
 }
 
 // src/connection/credentials.ts
-import { spawnSync } from "node:child_process";
-import { lstatSync as lstatSync6 } from "node:fs";
+import { spawnSync as spawnSync3 } from "node:child_process";
+import { lstatSync as lstatSync7 } from "node:fs";
 import {
   chmod as chmod2,
-  lstat as lstat3,
-  readFile as readFile3,
+  lstat as lstat4,
+  readFile as readFile4,
   rename as rename3,
-  rm as rm3,
+  rm as rm4,
   writeFile as writeFile3
 } from "node:fs/promises";
-import { isAbsolute as isAbsolute4, join as join11 } from "node:path";
-var SERVICE = "memroot";
+import { isAbsolute as isAbsolute4, join as join12 } from "node:path";
+
+// src/connection/windows-dpapi.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { createHash, randomBytes as randomBytes4 } from "node:crypto";
+import { lstatSync as lstatSync6 } from "node:fs";
+import { lstat as lstat3, open, readFile as readFile3, rename as rename2, rm as rm3 } from "node:fs/promises";
+import { join as join11, win32 as win322 } from "node:path";
+import { setTimeout as sleep2 } from "node:timers/promises";
 var TOOL_TIMEOUT_MS = 15e3;
+var MIN_TIMEOUT_MS = 2e3;
+var MAX_BLOB_BYTES = 64 * 1024;
+var RETRY_CODES = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+var RETRIES = 7;
+var MARKER = "MEMROOT-DPAPI";
+var CREDENTIAL_UNDECRYPTABLE = "AUTH_CREDENTIAL_UNDECRYPTABLE";
+var opCodes = {
+  protect: "p",
+  unprotect: "u",
+  selftest: "t"
+};
+var DPAPI_SCRIPT = [
+  "$ErrorActionPreference='Stop'",
+  "$ProgressPreference='SilentlyContinue'",
+  "$g='input'",
+  "try{$l=[Console]::In.ReadLine()",
+  "if(-not ($l -cmatch '^([put]) ([A-Za-z0-9+/]+={0,2}) ([A-Za-z0-9+/]*={0,2})$')){throw 'input'}",
+  "$m=$Matches[1]",
+  "$e=[Convert]::FromBase64String($Matches[2])",
+  "$d=[Convert]::FromBase64String($Matches[3])",
+  "$g='load'",
+  "Add-Type -AssemblyName System.Security",
+  "$s=[System.Security.Cryptography.DataProtectionScope]::CurrentUser",
+  "$P=[System.Security.Cryptography.ProtectedData]",
+  "$g='crypto'",
+  "if($m -ceq 'p'){$r=$P::Protect($d,$e,$s)}elseif($m -ceq 'u'){$r=$P::Unprotect($d,$e,$s)}else{$r=$P::Unprotect($P::Protect($d,$e,$s),$e,$s)}",
+  `[Console]::Out.Write('${MARKER}:OK:'+[Convert]::ToBase64String($r))}catch{[Console]::Out.Write('${MARKER}:ERR:'+$g)}`
+].join(";");
+function powershellPath(env) {
+  const root = [env.SystemRoot, env.windir].find(
+    (value) => value && win322.isAbsolute(value) && /^[A-Za-z]:\\/u.test(value)
+  );
+  return win322.join(
+    root ?? "C:\\Windows",
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe"
+  );
+}
+function dpapiInvocation(operation, account, data) {
+  return {
+    args: ["-NoProfile", "-NonInteractive", "-Command", DPAPI_SCRIPT],
+    input: `${opCodes[operation]} ${entropy(account).toString("base64")} ${data.toString("base64")}
+`
+  };
+}
+function entropy(account) {
+  return Buffer.from(`memroot-credential-v1\0${account}`, "utf8");
+}
+function parseDpapiOutput(stdout2) {
+  const lines = stdout2.split(/\r?\n/u).filter((line2) => line2.trim() !== "");
+  if (lines.length !== 1) return { ok: false, reason: "unexpected output" };
+  const line = lines[0].trim();
+  const ok = new RegExp(`^${MARKER}:OK:([A-Za-z0-9+/]*={0,2})$`, "u").exec(
+    line
+  );
+  if (ok) {
+    const encoded = ok[1];
+    if (encoded.length % 4 !== 0)
+      return { ok: false, reason: "unexpected output" };
+    return { ok: true, data: Buffer.from(encoded, "base64") };
+  }
+  const error = new RegExp(
+    `^${MARKER}:ERR:([A-Za-z][A-Za-z0-9]{0,63})$`,
+    "u"
+  ).exec(line)?.[1];
+  return { ok: false, reason: error ?? "unexpected output" };
+}
+function credentialFileName(account) {
+  return `${createHash("sha256").update(`memroot\0${account}`, "utf8").digest("hex")}.dpapi`;
+}
+function credentialDirectory() {
+  return join11(dataDirectory(), "credentials");
+}
+function credentialFile(account) {
+  return join11(credentialDirectory(), credentialFileName(account));
+}
+function windowsUnavailable(path3) {
+  return new Error(
+    `AUTH_KEYCHAIN_UNAVAILABLE: Windows PowerShell 5.1 was not found at ${path3}, so there is no Windows DPAPI credential store for the Memroot refresh token. Run Memroot on a standard Windows installation.`
+  );
+}
+function assertWindowsStoreAvailable() {
+  const path3 = powershellPath(process.env);
+  try {
+    if (lstatSync6(path3).isFile()) return path3;
+  } catch {
+  }
+  throw windowsUnavailable(path3);
+}
+function timeoutFailure(ms) {
+  return `AUTH_KEYCHAIN_FAILED: Windows PowerShell did not finish the credential operation within ${Math.ceil(ms / 1e3)} s. No credential was read or written.`;
+}
+function dpapiTimeout(timeoutMs) {
+  if (timeoutMs === void 0) return TOOL_TIMEOUT_MS;
+  if (!(timeoutMs > 0)) throw new Error(timeoutFailure(0));
+  return Math.min(TOOL_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeoutMs));
+}
+function runDpapi(operation, account, data, timeoutMs) {
+  const timeout = dpapiTimeout(timeoutMs);
+  const path3 = assertWindowsStoreAvailable();
+  const { args, input } = dpapiInvocation(operation, account, data);
+  const result = spawnSync2(path3, args, {
+    encoding: "utf8",
+    input,
+    timeout,
+    killSignal: "SIGKILL",
+    shell: false,
+    windowsHide: true,
+    maxBuffer: 1024 * 1024
+  });
+  if (result.error) {
+    const code = result.error.code;
+    if (code === "ENOENT") throw windowsUnavailable(path3);
+    if (code === "ETIMEDOUT") throw new Error(timeoutFailure(timeout));
+    throw new Error(
+      `AUTH_KEYCHAIN_FAILED: Windows PowerShell could not run (${code ?? "error"}). No credential was read or written.`
+    );
+  }
+  const parsed = parseDpapiOutput(result.stdout ?? "");
+  if (!parsed.ok)
+    throw new Error(
+      dpapiFailure(
+        operation,
+        parsed.reason,
+        operation === "unprotect" ? credentialFile(account) : void 0
+      )
+    );
+  return parsed.data;
+}
+function dpapiFailure(operation, reason, file) {
+  if (reason === "crypto" && operation === "unprotect")
+    return `${CREDENTIAL_UNDECRYPTABLE}: Windows cannot decrypt the stored Memroot credential in this session. This happens after a Windows password reset, in a copied user profile, and in SSH or scheduled-task sessions that signed in without the Windows password. Sign in to Windows with your password and retry, or run memroot logout and memroot login.${file ? ` The entry is ${file}.` : ""}`;
+  if (reason === "crypto")
+    return "AUTH_KEYCHAIN_FAILED: Windows DPAPI refused the operation for this Windows user. No credential was written.";
+  if (reason === "load")
+    return "AUTH_KEYCHAIN_FAILED: Windows PowerShell could not load System.Security. PowerShell Constrained Language Mode is not supported. No credential was read or written.";
+  return "AUTH_KEYCHAIN_FAILED: Windows PowerShell returned no usable result (blocked script, Constrained Language Mode or an internal error). No credential was read or written.";
+}
+async function retrying(action) {
+  for (let attempt = 0; ; attempt++)
+    try {
+      return await action();
+    } catch (error) {
+      const code = error.code;
+      if (attempt >= RETRIES || !code || !RETRY_CODES.has(code)) throw error;
+      await sleep2(20 * 2 ** attempt);
+    }
+}
+async function storeWindowsSecret(account, secret, timeoutMs) {
+  const blob = runDpapi(
+    "protect",
+    account,
+    Buffer.from(secret, "utf8"),
+    timeoutMs
+  );
+  if (blob.length === 0 || blob.length > MAX_BLOB_BYTES)
+    throw new Error(
+      "AUTH_KEYCHAIN_FAILED: Windows DPAPI returned an unexpected blob. No credential was written."
+    );
+  const directory = credentialDirectory();
+  await safeDirectory(directory);
+  const path3 = credentialFile(account);
+  const temporary = `${path3}.${process.pid}.${randomBytes4(4).toString("hex")}.tmp`;
+  try {
+    const handle = await open(temporary, "wx", 384);
+    try {
+      await handle.writeFile(blob);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await retrying(() => rename2(temporary, path3));
+  } finally {
+    await rm3(temporary, { force: true });
+  }
+}
+async function readWindowsSecret(account, timeoutMs) {
+  const path3 = credentialFile(account);
+  let blob;
+  try {
+    const info = await lstat3(path3);
+    if (!info.isFile() || info.isSymbolicLink())
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry is not a regular file."
+      );
+    if (info.size === 0 || info.size > MAX_BLOB_BYTES)
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry has an unexpected size."
+      );
+    blob = await retrying(() => readFile3(path3));
+  } catch (error) {
+    if (error.code === "ENOENT") return void 0;
+    throw error;
+  }
+  const secret = runDpapi("unprotect", account, blob, timeoutMs).toString(
+    "utf8"
+  );
+  return secret.length ? secret : void 0;
+}
+async function deleteWindowsSecret(account, knownPresent = false) {
+  const path3 = credentialFile(account);
+  try {
+    const info = await lstat3(path3);
+    if (info.isDirectory() && !info.isSymbolicLink())
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry is not a regular file."
+      );
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    if (knownPresent)
+      throw new Error(
+        "AUTH_KEYCHAIN_FAILED: The Windows credential entry to delete was not found."
+      );
+    return;
+  }
+  await retrying(() => rm3(path3, { force: true }));
+}
+
+// src/connection/credentials.ts
+var SERVICE = "memroot";
+var TOOL_TIMEOUT_MS2 = 15e3;
 function credentialStoreKind() {
   const override = process.env.MEMROOT_TEST_CREDENTIAL_STORE;
   if (override === "file" && process.env.NODE_ENV === "test")
@@ -3762,6 +4106,7 @@ function credentialStoreKind() {
     throw new Error(
       "INVALID_CREDENTIAL_STORE: MEMROOT_TEST_CREDENTIAL_STORE=file is honored only when NODE_ENV=test; refusing to file-back credentials."
     );
+  if (process.platform === "win32") return "windows";
   return process.platform === "darwin" ? "macos-keychain" : "libsecret";
 }
 function unavailable(tool) {
@@ -3769,11 +4114,11 @@ function unavailable(tool) {
     `AUTH_KEYCHAIN_UNAVAILABLE: ${tool} is not installed, so there is no OS credential store for the Memroot refresh token. Tokens are never written to files; install ${tool === "security" ? "the macOS security tool" : "libsecret's secret-tool"} or sign in on a supported system.`
   );
 }
-function run(tool, args, input, allowNotFound = false, timeoutMs = TOOL_TIMEOUT_MS, hardDeadline = false) {
-  const result = spawnSync(tool, args, {
+function run(tool, args, input, allowNotFound = false, timeoutMs = TOOL_TIMEOUT_MS2, hardDeadline = false) {
+  const result = spawnSync3(tool, args, {
     encoding: "utf8",
     input,
-    timeout: Math.max(1, Math.min(TOOL_TIMEOUT_MS, timeoutMs)),
+    timeout: Math.max(1, Math.min(TOOL_TIMEOUT_MS2, timeoutMs)),
     ...hardDeadline ? { killSignal: "SIGKILL" } : {},
     shell: false,
     maxBuffer: 1024 * 1024
@@ -3796,14 +4141,14 @@ function quote(value) {
   return JSON.stringify(value);
 }
 function testStorePath() {
-  return join11(configDirectory(), "test-credentials.json");
+  return join12(configDirectory(), "test-credentials.json");
 }
 async function readTestStore() {
   try {
-    const info = await lstat3(testStorePath());
+    const info = await lstat4(testStorePath());
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error("INVALID_CREDENTIAL_STORE: Expected a regular file.");
-    const value = JSON.parse(await readFile3(testStorePath(), "utf8"));
+    const value = JSON.parse(await readFile4(testStorePath(), "utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     return value;
   } catch (error) {
@@ -3814,18 +4159,18 @@ async function readTestStore() {
 async function writeTestStore(entries) {
   const directory = configDirectory();
   await safeDirectory(directory);
-  const path = testStorePath();
-  const temporary = `${path}.${process.pid}.tmp`;
+  const path3 = testStorePath();
+  const temporary = `${path3}.${process.pid}.tmp`;
   try {
     await writeFile3(temporary, `${JSON.stringify(entries, null, 2)}
 `, {
       flag: "wx",
       mode: 384
     });
-    await rename3(temporary, path);
-    await chmod2(path, 384);
+    await rename3(temporary, path3);
+    await chmod2(path3, 384);
   } finally {
-    await rm3(temporary, { force: true });
+    await rm4(temporary, { force: true });
   }
 }
 function assertMacOSDefaultKeychain(timeoutMs) {
@@ -3839,9 +4184,9 @@ function assertMacOSDefaultKeychain(timeoutMs) {
       true
     );
     const match2 = /^"([^"\r\n]+)"$/u.exec(result.stdout.trim());
-    const path = match2?.[1];
-    if (result.status !== 0 || !path || !isAbsolute4(path)) throw new Error();
-    const info = lstatSync6(path);
+    const path3 = match2?.[1];
+    if (result.status !== 0 || !path3 || !isAbsolute4(path3)) throw new Error();
+    const info = lstatSync7(path3);
     if (!info.isFile() || info.isSymbolicLink()) throw new Error();
   } catch {
     throw new Error(
@@ -3852,6 +4197,10 @@ function assertMacOSDefaultKeychain(timeoutMs) {
 function assertCredentialStoreAvailable() {
   const kind = credentialStoreKind();
   if (kind === "test-file") return;
+  if (kind === "windows") {
+    assertWindowsStoreAvailable();
+    return;
+  }
   if (kind === "macos-keychain") {
     assertMacOSDefaultKeychain();
     run(
@@ -3879,6 +4228,7 @@ async function storeSecret(account, secret, timeoutMs) {
     await writeTestStore(entries);
     return;
   }
+  if (kind === "windows") return storeWindowsSecret(account, secret, timeoutMs);
   if (kind === "macos-keychain") {
     const started = Date.now();
     assertMacOSDefaultKeychain(timeoutMs);
@@ -3910,6 +4260,7 @@ async function storeSecret(account, secret, timeoutMs) {
 async function readSecret(account, timeoutMs) {
   const kind = credentialStoreKind();
   if (kind === "test-file") return (await readTestStore())[account];
+  if (kind === "windows") return readWindowsSecret(account, timeoutMs);
   if (kind === "macos-keychain") {
     const result2 = run(
       "security",
@@ -3956,6 +4307,7 @@ async function deleteSecret(account, knownPresent = false) {
     }
     return;
   }
+  if (kind === "windows") return deleteWindowsSecret(account, knownPresent);
   if (kind === "macos-keychain") {
     assertMacOSDefaultKeychain();
     const result2 = run(
@@ -3978,6 +4330,23 @@ async function deleteSecret(account, knownPresent = false) {
   );
   if (result.status !== 0 && (knownPresent || !noUnlockedMatch(result)))
     throw new Error("AUTH_KEYCHAIN_FAILED: secret-tool clear failed.");
+}
+var undecryptableNoticed = /* @__PURE__ */ new Set();
+async function readSecretForReplacement(account, action = "remove") {
+  try {
+    const secret = await readSecret(account);
+    return secret ? { secret, present: true } : { present: false };
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.startsWith(`${CREDENTIAL_UNDECRYPTABLE}:`))
+      throw error;
+    if (action !== "quiet" && !undecryptableNoticed.has(account)) {
+      undecryptableNoticed.add(account);
+      console.error(
+        `${CREDENTIAL_UNDECRYPTABLE}: A stored Memroot credential cannot be decrypted in this Windows session; ${action === "replace" ? "it will be replaced by this sign-in" : "removing it locally"} without server revocation. Its grant expires on the server.`
+      );
+    }
+    return { present: true };
+  }
 }
 
 // src/connection/http.ts
@@ -4135,10 +4504,10 @@ var TokenBroker = class {
         refreshToken,
         {
           additionalParameters: { resource: mcpResource(this.apiBase) },
-          [customFetch]: async (url, init) => {
+          [customFetch]: async (url2, init) => {
             const { "user-agent": _agent, ...headers } = init.headers;
             const response2 = await httpPost(
-              new URL(url),
+              new URL(url2),
               headers,
               String(init.body),
               remaining(),
@@ -4337,7 +4706,7 @@ var MAX_STDERR_BYTES = 8 * 1024;
 var UPLOAD_RETENTION_MS = 7 * 24 * 60 * 60 * 1e3;
 
 // src/project/list.ts
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 
 // src/project/target.ts
 var UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -4359,7 +4728,7 @@ var FUTURE_SKEW_MS = 5 * 6e4;
 var MAX_ACCOUNTS2 = 64;
 var PROJECT_LIST_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
 function projectListPath() {
-  return join12(memrootConfigDir(), PROJECT_LIST_FILE);
+  return join13(memrootConfigDir(), PROJECT_LIST_FILE);
 }
 function validSource(value) {
   const v = value;
@@ -4495,11 +4864,11 @@ function request(target, method, requestHeaders, payload) {
 function oauthTransport(apiBase) {
   const seen = { answer: void 0 };
   const options = {
-    [customFetch]: async (url, init) => {
+    [customFetch]: async (url2, init) => {
       const { "user-agent": _agent, ...headers } = init.headers;
       seen.answer = void 0;
       const answer = await request(
-        new URL(url),
+        new URL(url2),
         init.method,
         headers,
         init.body === void 0 ? void 0 : String(init.body)
@@ -4629,9 +4998,9 @@ async function exchangeCode(apiBase, clientId, redirectUri, code, state, verifie
     (response) => processAuthorizationCodeResponse(as, client, response)
   );
 }
-function sameOrigin(url, apiBase) {
+function sameOrigin(url2, apiBase) {
   try {
-    return new URL(url).origin === new URL(apiBase).origin;
+    return new URL(url2).origin === new URL(apiBase).origin;
   } catch {
     return false;
   }
@@ -4703,18 +5072,18 @@ function startCallbackServer(expectedState, apiBase) {
     else pending.push(result);
   };
   const server = createServer((request2, response) => {
-    const url = new URL(request2.url ?? "/", "http://127.0.0.1");
-    if (url.pathname !== CALLBACK_PATH) {
+    const url2 = new URL(request2.url ?? "/", "http://127.0.0.1");
+    if (url2.pathname !== CALLBACK_PATH) {
       response.writeHead(404).end("Not found");
       return;
     }
-    const errorParam = url.searchParams.get("error");
+    const errorParam = url2.searchParams.get("error");
     if (errorParam) {
-      if (url.searchParams.get("state") !== expectedState) {
+      if (url2.searchParams.get("state") !== expectedState) {
         response.writeHead(400).end("State mismatch; rejected.");
         return;
       }
-      const description = url.searchParams.get("error_description");
+      const description = url2.searchParams.get("error_description");
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Sign-in failed", "Return to the terminal for details."));
       deliver({
         kind: "error",
@@ -4723,8 +5092,8 @@ function startCallbackServer(expectedState, apiBase) {
       });
       return;
     }
-    const code = url.searchParams.get("code");
-    const state = url.searchParams.get("state");
+    const code = url2.searchParams.get("code");
+    const state = url2.searchParams.get("state");
     if (!code || !state) {
       response.writeHead(400).end("Missing code or state.");
       return;
@@ -4733,7 +5102,7 @@ function startCallbackServer(expectedState, apiBase) {
       response.writeHead(400).end("State mismatch; rejected.");
       return;
     }
-    const issuer = url.searchParams.get("iss");
+    const issuer = url2.searchParams.get("iss");
     const issuerOrigin = (() => {
       try {
         return issuer ? new URL(issuer).origin : void 0;
@@ -4806,10 +5175,10 @@ function htmlAttribute(value) {
 function appleScriptString(value) {
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
-function openBrowser(url) {
+function openBrowser(url2) {
   if (process.platform === "darwin") {
     try {
-      const child = spawn2("osascript", ["-"], {
+      const child = spawn3("osascript", ["-"], {
         detached: true,
         stdio: ["pipe", "ignore", "ignore"],
         shell: false
@@ -4818,8 +5187,23 @@ function openBrowser(url) {
       });
       child.stdin?.on("error", () => {
       });
-      child.stdin?.end(`open location ${appleScriptString(url)}
+      child.stdin?.end(`open location ${appleScriptString(url2)}
 `);
+      child.unref();
+    } catch {
+    }
+    return () => {
+    };
+  }
+  if (process.platform === "win32") {
+    try {
+      const child = spawn3(
+        win323.join(windowsSystem32(), "rundll32.exe"),
+        ["url.dll,FileProtocolHandler", url2],
+        { detached: true, stdio: "ignore", shell: false }
+      );
+      child.on("error", () => {
+      });
       child.unref();
     } catch {
     }
@@ -4840,18 +5224,18 @@ function openBrowser(url) {
     process.off("SIGTERM", onSignal);
   };
   try {
-    directory = mkdtempSync(join13(tmpdir(), "memroot-login-"));
+    directory = mkdtempSync(join14(tmpdir(), "memroot-login-"));
     process.on("exit", cleanup);
     process.once("SIGINT", onSignal);
     process.once("SIGTERM", onSignal);
-    const file = join13(directory, "sign-in.html");
-    const target = htmlAttribute(url);
+    const file = join14(directory, "sign-in.html");
+    const target = htmlAttribute(url2);
     writeFileSync4(
       file,
       `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${target}"><title>Memroot sign-in</title></head><body><p><a href="${target}">Continue to Memroot sign-in</a></p></body></html>`,
       { flag: "wx", mode: 384 }
     );
-    const child = spawn2("xdg-open", [file], {
+    const child = spawn3("xdg-open", [file], {
       detached: true,
       stdio: "ignore",
       shell: false
@@ -4866,9 +5250,9 @@ function openBrowser(url) {
 var cachedAccessToken;
 async function authorizePkce(requestOptions) {
   const { apiBase, resource } = requestOptions;
-  const state = randomBytes4(24).toString("base64url");
-  const verifier = randomBytes4(32).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const state = randomBytes5(24).toString("base64url");
+  const verifier = randomBytes5(32).toString("base64url");
+  const challenge = createHash2("sha256").update(verifier).digest("base64url");
   const waiter = await startCallbackServer(state, apiBase);
   let closePage = () => {
   };
@@ -4899,16 +5283,16 @@ async function authorizePkce(requestOptions) {
       authorize.searchParams.set("code_challenge_method", "S256");
       authorize.searchParams.set("scope", REQUESTED_SCOPE);
       if (resource) authorize.searchParams.set("resource", resource);
-      const url = authorize.toString();
+      const url2 = authorize.toString();
       if (requestOptions.noBrowser)
         console.log(`Open this URL to sign in:
-${url}`);
+${url2}`);
       else {
         closePage();
-        closePage = openBrowser(url);
+        closePage = openBrowser(url2);
         console.log(
           `Opening ${apiBase} for sign-in. If the browser did not open or shows an error, visit:
-${url}`
+${url2}`
         );
       }
       console.log("Waiting for the browser sign-in callback\u2026");
@@ -4992,7 +5376,11 @@ function assertCredentialLocks() {
 }
 async function retireCredential(base, account, clientId, paired = false, recoverOrphan = false) {
   assertCredentialLocks();
-  const old = await readSecret(account);
+  const { secret: old, present } = await readSecretForReplacement(account);
+  if (present && !old) {
+    await deleteSecret(account, true);
+    return;
+  }
   if (!old) {
     if (paired && credentialStoreKind() === "libsecret")
       throw new Error(
@@ -5014,6 +5402,7 @@ async function retireCredential(base, account, clientId, paired = false, recover
     );
 }
 async function acceptConnectionAccount(base, verify, options, grant) {
+  let replaced;
   await withCredentialLock("auth-agy.lock", async () => {
     const principal = await verify();
     if (!principal) throw new Error("AUTH_ACCOUNT_UNVERIFIED");
@@ -5073,6 +5462,10 @@ async function acceptConnectionAccount(base, verify, options, grant) {
         cachedAccessToken = void 0;
       } else if (grant?.kind === "capture") {
         account = captureAccount(base);
+        next.captureConnectedAt = {
+          apiBase: base,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        };
       } else if (grant?.kind === "agy") {
         next.agyMcpClient = {
           apiBase: base,
@@ -5097,6 +5490,14 @@ async function acceptConnectionAccount(base, verify, options, grant) {
         staged.clientId = grant.clientId;
         staged.clientIdApiBase = base;
       }
+      let previous;
+      if (grant.kind !== "agy")
+        try {
+          previous = (await readSecretForReplacement(account, "quiet")).secret;
+        } catch {
+          previous = void 0;
+        }
+      const previousClient = grant.kind === "rest" ? restClient ?? CLI_CLIENT_ID : CLI_CLIENT_ID;
       await writeConfig(staged);
       try {
         await storeSecret(account, grant.refresh);
@@ -5105,7 +5506,10 @@ async function acceptConnectionAccount(base, verify, options, grant) {
       } catch (error) {
         assertCredentialLocks();
         await writeConfig(staged);
-        const stored = await readSecret(account);
+        const { secret: stored } = await readSecretForReplacement(
+          account,
+          "quiet"
+        );
         if (!stored && credentialStoreKind() === "libsecret") throw error;
         if (stored === grant.refresh) {
           await deleteSecret(account, true);
@@ -5115,8 +5519,15 @@ async function acceptConnectionAccount(base, verify, options, grant) {
         await writeConfig(current);
         throw error;
       }
+      if (previous && previous !== grant.refresh)
+        replaced = { token: previous, clientId: previousClient };
     });
   });
+  if (replaced)
+    await revokeRefreshToken(base, replaced.token, replaced.clientId).catch(
+      () => {
+      }
+    );
 }
 async function loginMcp(apiBase, options, settle) {
   assertCredentialStoreAvailable();
@@ -5165,7 +5576,7 @@ function parseProjectList(value) {
 }
 var PENDING_FILE = "project-create-pending.json";
 function pendingPath() {
-  return join14(memrootConfigDir(), PENDING_FILE);
+  return join15(memrootConfigDir(), PENDING_FILE);
 }
 function readPending() {
   try {
@@ -5180,15 +5591,15 @@ function readPending() {
 function removeLegacySessionRecords() {
   try {
     const dir = legacySessionRecordsDir();
-    const info = lstatSync7(dir);
+    const info = lstatSync8(dir);
     if (!info.isDirectory() || info.isSymbolicLink()) return;
     const records = listFiles(dir).filter((name) => /^[a-f0-9]{64}\.json$/.test(name)).map((name) => {
-      const path = join14(dir, name);
+      const path3 = join15(dir, name);
       try {
         const value = JSON.parse(
-          readPrivateFileIfExists(path, 16 * 1024) ?? "null"
+          readPrivateFileIfExists(path3, 16 * 1024) ?? "null"
         );
-        return { at: lstatSync7(path).mtimeMs, selection: value?.selection };
+        return { at: lstatSync8(path3).mtimeMs, selection: value?.selection };
       } catch {
         return { at: 0, selection: void 0 };
       }
@@ -5218,8 +5629,8 @@ function removeLegacySessionRecords() {
     const cutoff = Date.now() - LEGACY_RECORD_TTL_MS;
     for (const name of listFiles(dir))
       try {
-        if (lstatSync7(join14(dir, name)).mtimeMs < cutoff)
-          rmSync5(join14(dir, name), { force: true });
+        if (lstatSync8(join15(dir, name)).mtimeMs < cutoff)
+          rmSync5(join15(dir, name), { force: true });
       } catch {
       }
     if (listFiles(dir).length === 0)
@@ -5310,16 +5721,16 @@ function bindingOutput(binding) {
     ...binding.stale ? { stale: true } : {}
   };
 }
-function existingFolder(path) {
+function existingFolder(path3) {
   let directory = false;
   try {
-    directory = statSync(path).isDirectory();
+    directory = statSync(path3).isDirectory();
   } catch {
     directory = false;
   }
   if (!directory)
     throw new Error("INVALID_ARGUMENT: The folder does not exist.");
-  return path;
+  return path3;
 }
 function bindingToRemove(base, principalId, folder) {
   if (folder === void 0) return bindingFor(base, principalId, process.cwd());
@@ -5408,7 +5819,7 @@ async function projectCommand(args, _bundledAgent, transport) {
     );
     return;
   }
-  const userAgent = `memroot-cli/${"0.25.2"}`;
+  const userAgent = `memroot-cli/${"0.26.0"}`;
   const client = transport?.client(base) ?? new McpClient(base, new TokenBroker(base), userAgent);
   const fetchProjects = async (via = client) => {
     let projects2;

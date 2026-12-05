@@ -61,7 +61,7 @@ See the [privacy notice](https://memroot.dev/privacy) and [terms](https://memroo
 
 - Claude Code with mods: the terminal from 2.1.287, the Desktop app's Code tab from 2.1.286. Tested in the terminal with 2.1.330; the Desktop app and the VS Code extension are not yet tested.
 - The main `memroot` plugin and its MCP connection; without Memroot calls, the pane stays empty.
-- macOS or Linux, like the rest of Memroot.
+- macOS or Linux; not yet tested on Windows.
 
 It does not run where Claude Code does not load installed mods: `--safe-mode`, `--bare`, `"disableAllHooks": true`, organization policies such as `allowManagedModsOnly` or `allowManagedHooksOnly`, untrusted folders, and Desktop WSL or SSH sessions. `claude -p` and the Agent SDK draw nothing. In Claude Desktop and the VS Code extension the pane is expected to open; the counter line shows only in the terminal.
 

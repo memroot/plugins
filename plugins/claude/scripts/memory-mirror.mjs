@@ -21,12 +21,68 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize } from "node:path";
+
+// src/platform/paths.ts
+import nodePath from "node:path";
+function windows(api) {
+  return api.sep === "\\";
+}
+function comparable(path, api) {
+  return windows(api) ? windowsSpelling(path).toLowerCase() : path;
+}
+function windowsSpelling(path) {
+  const unified = path.replaceAll("/", "\\");
+  if (/^\\\\\?\\unc\\/iu.test(unified))
+    return `\\\\${unified.slice("\\\\?\\UNC\\".length)}`;
+  if (unified.startsWith("\\\\?\\")) return unified.slice("\\\\?\\".length);
+  return unified;
+}
+function isFullyQualified(path, api = nodePath) {
+  if (!windows(api)) return path.startsWith("/");
+  return /^[A-Za-z]:[\\/]/u.test(path) || /^[\\/]{2}[^\\/]/u.test(path);
+}
+function isBelow(path, root, api = nodePath) {
+  if (!root) return false;
+  return comparable(path, api).startsWith(comparable(`${root}${api.sep}`, api));
+}
+function insideResolved(path, directory, api = nodePath) {
+  const inside = api.relative(directory, path);
+  return inside !== ".." && !inside.startsWith(`..${api.sep}`) && !api.isAbsolute(inside);
+}
+
+// src/platform/rename.ts
+import { renameSync } from "node:fs";
+var TRANSIENT = /* @__PURE__ */ new Set(["EPERM", "EBUSY", "EACCES"]);
+function renameRetryDelays(platform, synchronous) {
+  if (platform !== "win32") return [];
+  return synchronous ? [10, 20, 40, 80, 160, 320] : [10, 20, 40, 80, 160, 320, 640, 1280, 1280];
+}
+function retryDelay(error, attempt, delays) {
+  const code = error?.code;
+  return code && TRANSIENT.has(code) ? delays[attempt] : void 0;
+}
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function replaceFileSync(from, to) {
+  const delays = renameRetryDelays(process.platform, true);
+  for (let attempt = 0; ; attempt++)
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const delay = retryDelay(error, attempt, delays);
+      if (delay === void 0) throw error;
+      pause(delay);
+    }
+}
+
+// src/state/paths.ts
 var UnsafePathError = class extends Error {
   constructor(code = "UNSAFE_PATH") {
     super(`${code}: refusing an unexpected file type or symbolic link.`);
@@ -60,12 +116,11 @@ function assertRealDirectory(path) {
 function ensurePrivateDir(path, boundary, checkRoot = false) {
   const target = normalize(path);
   const root = normalize(boundary);
-  if (target !== root && !target.startsWith(`${root}/`))
-    throw new UnsafePathError();
+  if (target !== root && !isBelow(target, root)) throw new UnsafePathError();
   mkdirSync(target, { recursive: true, mode: 448 });
   let current = target;
   for (; ; ) {
-    if (current === root) {
+    if (!isBelow(current, root)) {
       if (checkRoot) assertRealDirectory(current);
       break;
     }
@@ -169,7 +224,6 @@ import {
   mkdirSync as mkdirSync2,
   openSync as openSync2,
   readFileSync as readFileSync2,
-  renameSync as renameSync2,
   rmSync as rmSync2,
   writeFileSync as writeFileSync2,
   writeSync
@@ -178,7 +232,7 @@ import { dirname as dirname2, join as join2 } from "node:path";
 var LOCK_STALE_MS = 5e3;
 var LOCK_TRIES = 40;
 var TMP_STALE_MS = 6e4;
-function pause(ms) {
+function pause2(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 function withConfigLock(fileName, update) {
@@ -200,7 +254,7 @@ function withConfigLock(fileName, update) {
           rmSync2(lock, { recursive: true, force: true });
       } catch {
       }
-      pause(25);
+      pause2(25);
     }
   }
   try {
@@ -240,15 +294,7 @@ function persistConfigJson(fileName, value) {
     } finally {
       closeSync2(fd);
     }
-    for (let attempt = 0; ; attempt++)
-      try {
-        renameSync2(temporary, path);
-        break;
-      } catch (error) {
-        const code = error.code;
-        if (attempt >= 5 || code !== "EPERM" && code !== "EBUSY") throw error;
-        pause(20);
-      }
+    replaceFileSync(temporary, path);
   } finally {
     rmSync2(temporary, { force: true });
   }
@@ -256,7 +302,7 @@ function persistConfigJson(fileName, value) {
 
 // src/project/selection.ts
 import { randomUUID } from "node:crypto";
-import { lstatSync as lstatSync3, renameSync as renameSync3 } from "node:fs";
+import { lstatSync as lstatSync3, renameSync as renameSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
@@ -363,7 +409,7 @@ function migrateLegacyDefaults() {
       } catch {
       }
       if (adopted > 0) persist(store);
-      renameSync3(legacy, `${legacy}.migrated`);
+      renameSync2(legacy, `${legacy}.migrated`);
       return true;
     });
   } catch {
@@ -628,7 +674,7 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.25.2"} project`;
+  return `npx -y memroot@${"0.26.0"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
@@ -910,8 +956,7 @@ function claudeConfigDir() {
   return value && isAbsolute3(value) ? resolve2(value) : join9(homedir2(), ".claude");
 }
 function insideDirectory(path, directory) {
-  const inside = relative2(directory, path);
-  return !inside.startsWith("..") && !isAbsolute3(inside);
+  return insideResolved(path, directory);
 }
 function readSettings(path) {
   let fd;
@@ -945,6 +990,8 @@ function policySettings() {
     return ["/Library/Application Support/ClaudeCode/managed-settings.json"];
   if (process.platform === "linux")
     return ["/etc/claude-code/managed-settings.json"];
+  if (process.platform === "win32")
+    return ["C:\\Program Files\\ClaudeCode\\managed-settings.json"];
   return [];
 }
 var cached;
@@ -991,6 +1038,7 @@ function codexHomeMemoryWrite(path) {
 }
 
 // src/hooks/writes/shell-targets.ts
+import { win32 } from "node:path";
 var MAX_SHELL_COMMAND = 16 * 1024;
 var MAX_TOKENS = 4096;
 var MAX_TARGETS = 64;
@@ -1407,7 +1455,11 @@ function commandPaths(name, args) {
       return none;
   }
 }
-function walk(command, depth) {
+function absoluteDirectory(path, windows2) {
+  if (path === void 0) return false;
+  return path.startsWith("/") || windows2 && isFullyQualified(path, win32);
+}
+function walk(command, depth, windows2) {
   const { tokens, incomplete } = lex(command);
   const entries = [];
   let unknown = incomplete;
@@ -1425,7 +1477,7 @@ function walk(command, depth) {
       const operand = name === "popd" ? null : directoryOperand(name, args);
       if (separator !== "|" && separator !== "|&" && separator !== "&") {
         if (operand === null) directory = null;
-        else if (operand.startsWith("/")) directory = [operand];
+        else if (absoluteDirectory(operand, windows2)) directory = [operand];
         else if (directory !== null) directory = [...directory, operand];
       }
     } else if (SHELLS.has(name)) {
@@ -1436,12 +1488,12 @@ function walk(command, depth) {
       if (script !== void 0) {
         if (depth >= MAX_SHELL_DEPTH) unknown = true;
         else {
-          const inner = walk(script, depth + 1);
+          const inner = walk(script, depth + 1, windows2);
           unknown ||= inner.unknown;
           for (const entry of inner.entries)
             entries.push({
               ...entry,
-              directory: directory === null || entry.directory === null ? null : entry.directory[0]?.startsWith("/") ? entry.directory : [...directory, ...entry.directory]
+              directory: directory === null || entry.directory === null ? null : absoluteDirectory(entry.directory[0], windows2) ? entry.directory : [...directory, ...entry.directory]
             });
         }
       }
@@ -1491,7 +1543,7 @@ function walk(command, depth) {
 }
 function shellWriteTargets(command) {
   if (command.length > MAX_SHELL_COMMAND) return [];
-  return walk(command, 0).entries.filter((entry) => entry.write).map((entry) => entry.path).slice(0, MAX_TARGETS);
+  return walk(command, 0, false).entries.filter((entry) => entry.write).map((entry) => entry.path).slice(0, MAX_TARGETS);
 }
 
 // src/hooks/writes/write-scope.ts
