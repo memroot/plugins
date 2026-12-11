@@ -1,6 +1,3 @@
-# Reviewed template, copied by hand into the PUBLIC distribution repository
-# (memroot/plugins) as .github/ISSUE_TEMPLATE/hosted-callback.yml.
-# Process: docs/runbooks/hosted-oauth-client.md (private).
 name: Hosted OAuth callback request
 description: Ask Memroot to accept the OAuth callback of your hosted MCP client or gateway.
 title: "[Hosted callback]: "
