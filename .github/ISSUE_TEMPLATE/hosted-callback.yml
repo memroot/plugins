@@ -1,0 +1,69 @@
+# Reviewed template, copied by hand into the PUBLIC distribution repository
+# (memroot/plugins) as .github/ISSUE_TEMPLATE/hosted-callback.yml.
+# Process: docs/runbooks/hosted-oauth-client.md (private).
+name: Hosted OAuth callback request
+description: Ask Memroot to accept the OAuth callback of your hosted MCP client or gateway.
+title: "[Hosted callback]: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Memroot's MCP server accepts public clients (PKCE S256) with loopback redirects, plus a short list of hosted callbacks. Each one is approved by hand and matched exactly: no wildcards, no prefixes.
+
+        If registration at `https://api.memroot.dev/oauth/register` answers `invalid_client_metadata` for your https callback, use this form. Everything you write here is public. Do not include secrets or tokens.
+  - type: input
+    id: callback
+    attributes:
+      label: Exact callback URL
+      description: The redirect_uri your client registers, exactly as sent (scheme, host, path; no query or fragment).
+      placeholder: https://mcp.example.com/oauth/callback
+    validations:
+      required: true
+  - type: input
+    id: product
+    attributes:
+      label: Product name and website
+      description: The name Memroot will show on the consent screen, and your public website.
+      placeholder: Example (https://example.com)
+    validations:
+      required: true
+  - type: input
+    id: operator
+    attributes:
+      label: Operator
+      description: The company or organization that runs the client and controls the callback's domain.
+    validations:
+      required: true
+  - type: input
+    id: privacy
+    attributes:
+      label: Privacy policy URL
+      description: Memroot's privacy notice links to it, because memories your users retrieve are sent to your service.
+      placeholder: https://example.com/privacy
+    validations:
+      required: true
+  - type: textarea
+    id: session-binding
+    attributes:
+      label: How does your callback bind the authorization to the session that started it?
+      description: For example, how you generate and check `state` against the signed-in user's session, so a forwarded authorization link cannot connect a victim's Memroot account to someone else's account in your product.
+    validations:
+      required: true
+  - type: textarea
+    id: mix-up
+    attributes:
+      label: If your client talks to many authorization servers, how do you prevent mix-up?
+      description: For example, you check the `iss` parameter of each authorization response (RFC 9207; Memroot always returns it) against the server you started with, or you use a separate callback per server. If your client only ever talks to Memroot, say so.
+    validations:
+      required: true
+  - type: textarea
+    id: flow
+    attributes:
+      label: Client and flow
+      description: Where the client runs (server, browser, app), how it registers (DCR or other) and whether one callback is shared by several apps.
+  - type: input
+    id: contact
+    attributes:
+      label: Contact
+      description: How we can reach you for follow-up questions (a GitHub handle is fine).
