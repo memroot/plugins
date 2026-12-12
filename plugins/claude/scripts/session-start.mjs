@@ -552,6 +552,11 @@ var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
 var MAX_RECORDS = 64;
 var UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+var SOURCES = [
+  "explicit",
+  "sole_project",
+  "account_default"
+];
 function projectSelectionPath() {
   return join4(memrootConfigDir(), PROJECT_SELECTION_FILE);
 }
@@ -577,7 +582,7 @@ function persist(store) {
 }
 function valid(value) {
   const v = value;
-  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && (v.source === "explicit" || v.source === "sole_project");
+  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && SOURCES.includes(v.source);
 }
 function readStore() {
   try {
@@ -925,7 +930,7 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.26.0"} project`;
+  return `npx -y memroot@${"0.27.0"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
@@ -965,12 +970,11 @@ function statusLineFor(selected) {
     return `${inherited ? `Memroot project: "${clip(selected.name, 80)}" (project_id ${selected.projectId}; ${inherited})` : `Memroot project for folder "${clip(folder, 300)}": "${clip(selected.name, 80)}" (project_id ${selected.projectId})`}. Pass this project_id to memory_retrieve and memory_create. To switch ${inherited ? "it" : "this folder"}: ${command} use "<name>" ${folderOption(folder)}; other folders: ${command} use "<name>".`;
   }
   if (selected)
-    return `Memroot project for this computer: "${clip(selected.name, 80)}" (project_id ${selected.projectId}). Pass this project_id to memory_retrieve and memory_create. To switch every session on this computer: ${command} use "<name>".`;
-  return `No Memroot project is selected on this computer yet. Run: ${command} use (it selects the only project automatically, or lists the projects; then run ${command} use "<name>"). The choice applies to every session and agent on this computer.`;
+    return `Memroot project for this computer: "${clip(selected.name, 80)}" (${selected.source === "account_default" ? "account default, " : ""}project_id ${selected.projectId}). Pass this project_id to memory_retrieve and memory_create. To switch every session on this computer: ${command} use "<name>".`;
+  return `No Memroot project is selected on this computer yet. Run: ${command} use (it selects the account default or only project automatically, or lists the projects; then run ${command} use "<name>"). The choice applies to every session and agent on this computer.`;
 }
 function validateSelectionInBackground(cwd) {
   try {
-    if (!offlineIdentity().userId) return;
     if (process.env.NODE_ENV === "test" && process.env.MEMROOT_TEST_NO_BACKGROUND_CHECK === "1")
       return;
     const script = join6(dirname4(fileURLToPath(import.meta.url)), "project.mjs");

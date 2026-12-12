@@ -2208,6 +2208,11 @@ var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
 var MAX_RECORDS = 64;
 var UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+var SOURCES = [
+  "explicit",
+  "sole_project",
+  "account_default"
+];
 function projectSelectionPath() {
   return join8(memrootConfigDir(), PROJECT_SELECTION_FILE);
 }
@@ -2233,7 +2238,7 @@ function persist(store) {
 }
 function valid(value) {
   const v = value;
-  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && (v.source === "explicit" || v.source === "sole_project");
+  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && SOURCES.includes(v.source);
 }
 function readStore() {
   try {
@@ -26046,7 +26051,7 @@ function validateExtraction(output2, segments, redactor, maxItems) {
 // src/capture/queue/cursor-source.ts
 import { join as join18 } from "node:path";
 var PUBLISHED_SOURCE = "grok_chat_history";
-var SOURCES = ["grok_updates", "grok_chat_history"];
+var SOURCES2 = ["grok_updates", "grok_chat_history"];
 var MAX_RECORDS2 = 1e3;
 var HEX643 = /^[a-f0-9]{64}$/;
 function path3() {
@@ -26062,7 +26067,7 @@ function read() {
     for (const [key, entry] of Object.entries(
       value.sources
     ))
-      if (HEX643.test(key) && entry && typeof entry.source === "string" && SOURCES.includes(entry.source) && Number.isInteger(entry.turns) && typeof entry.updatedAt === "string")
+      if (HEX643.test(key) && entry && typeof entry.source === "string" && SOURCES2.includes(entry.source) && Number.isInteger(entry.turns) && typeof entry.updatedAt === "string")
         records[key] = {
           source: entry.source,
           turns: entry.turns,
@@ -27684,7 +27689,7 @@ async function main() {
       client: new McpClient(
         consent.consent.apiBase,
         broker,
-        `memroot-capture/${"0.26.0"}`
+        `memroot-capture/${"0.27.0"}`
       ),
       salt,
       redactor: createRedactor(salt),

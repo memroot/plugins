@@ -23180,6 +23180,11 @@ var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
 var MAX_RECORDS = 64;
 var UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+var SOURCES = [
+  "explicit",
+  "sole_project",
+  "account_default"
+];
 function projectSelectionPath() {
   return join3(memrootConfigDir(), PROJECT_SELECTION_FILE);
 }
@@ -23205,7 +23210,7 @@ function persist(store) {
 }
 function valid(value) {
   const v = value;
-  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && (v.source === "explicit" || v.source === "sole_project");
+  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && SOURCES.includes(v.source);
 }
 function readStore() {
   try {
@@ -23558,7 +23563,7 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.26.0"} project`;
+  return `npx -y memroot@${"0.27.0"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
@@ -23618,7 +23623,7 @@ function classifyProjectId(value, selectedId, known) {
 
 // src/project/list.ts
 var PROJECT_LIST_FILE = "project-list.json";
-var SOURCES = ["cli", "agy"];
+var SOURCES2 = ["cli", "agy"];
 var MAX_FILE_BYTES3 = 128 * 1024;
 var MAX_LISTED_IDS = 100;
 var MAX_IDS = MAX_LISTED_IDS;
@@ -23654,7 +23659,7 @@ function readStore3() {
     )) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
       const account = {};
-      for (const source of SOURCES) {
+      for (const source of SOURCES2) {
         const list = entry[source];
         if (validSource(list))
           account[source] = {
@@ -23674,7 +23679,7 @@ function readListedProjectIds(apiBase, principalId, now = Date.now()) {
   const account = readStore3()?.store[selectionKey(apiBase, principalId)];
   if (!account) return [];
   const ids = /* @__PURE__ */ new Set();
-  for (const source of SOURCES) {
+  for (const source of SOURCES2) {
     const list = account[source];
     if (list && freshListing(list.listedAt, now))
       for (const id of list.projectIds) ids.add(id);
@@ -41963,7 +41968,7 @@ function boundedFetch(endpoint, shutdown2) {
 async function connectAgyMcp(apiBase, broker, signal2) {
   const endpoint = new URL(`${apiBase}/mcp`);
   const client = new Client(
-    { name: "Memroot Antigravity adapter", version: "0.26.0" },
+    { name: "Memroot Antigravity adapter", version: "0.27.0" },
     {
       capabilities: {},
       supportedProtocolVersions: ["2025-11-25"],
@@ -42142,7 +42147,7 @@ var handle = serveStdio(
       }
       const instructions = remote.getInstructions();
       const server = new Server(
-        { name: "memroot", version: "0.26.0" },
+        { name: "memroot", version: "0.27.0" },
         {
           capabilities: { tools: {} },
           ...instructions ? { instructions } : {}
@@ -42296,7 +42301,7 @@ var handle = serveStdio(
               ...params,
               arguments: withClientVersion(
                 { ...params.arguments, project_id: projectId },
-                strictClientVersion("0.26.0")
+                strictClientVersion("0.27.0")
               )
             };
           }

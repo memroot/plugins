@@ -1080,6 +1080,11 @@ var PROJECT_SELECTION_FILE = "project-selection.json";
 var MAX_FILE_BYTES = 256 * 1024;
 var MAX_RECORDS = 64;
 var UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+var SOURCES = [
+  "explicit",
+  "sole_project",
+  "account_default"
+];
 function projectSelectionPath() {
   return join4(memrootConfigDir(), PROJECT_SELECTION_FILE);
 }
@@ -1105,7 +1110,7 @@ function persist(store) {
 }
 function valid(value) {
   const v = value;
-  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && (v.source === "explicit" || v.source === "sole_project");
+  return !!v && typeof v === "object" && typeof v.apiBase === "string" && isAllowedApiBase(v.apiBase) && !v.apiBase.endsWith("/") && UUID.test(String(v.principalId)) && UUID.test(String(v.tenantId)) && UUID.test(String(v.projectId)) && typeof v.name === "string" && v.name.length > 0 && v.name.length <= 256 && UUID.test(String(v.selectionId)) && typeof v.selectedAt === "string" && !Number.isNaN(Date.parse(v.selectedAt)) && SOURCES.includes(v.source);
 }
 function readStore() {
   try {
@@ -1221,16 +1226,26 @@ function writeSelection(input) {
     return record2;
   });
 }
-function clearSelection(apiBase, principalId, onlyProjectId) {
-  withLock(() => {
+function sameRecord(a2, b) {
+  if (!a2 || !b) return a2 === b;
+  return a2.selectionId === b.selectionId && a2.projectId === b.projectId && a2.tenantId === b.tenantId && a2.source === b.source && a2.name === b.name;
+}
+function replaceSelectionIf(apiBase, principalId, expected, input) {
+  return withLock(() => {
     const store = readStore();
     const key = selectionKey(apiBase, principalId);
-    const prior = store[key];
-    if (!prior) return;
-    if (onlyProjectId !== void 0 && prior.projectId !== onlyProjectId)
-      return;
-    delete store[key];
+    const current = store[key];
+    if (!sameRecord(current, expected))
+      return { selection: current, changed: false };
+    if (input === void 0) {
+      if (!current) return { selection: void 0, changed: false };
+      delete store[key];
+      persist(store);
+      return { selection: void 0, changed: true };
+    }
+    const record2 = upsert(store, { ...input, apiBase, principalId });
     persist(store);
+    return { selection: record2, changed: true };
   });
 }
 
@@ -1500,11 +1515,12 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.26.0"} project`;
+  return `npx -y memroot@${"0.27.0"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
 }
+var CONSOLE_DEFAULT_HINT = "A default project set in the Memroot console avoids this question.";
 function legacySessionRecordsDir() {
   return join6(stateDir(), "project-sessions");
 }
@@ -4372,6 +4388,7 @@ var AuthRequiredError = class extends Error {
     super("AUTH_REQUIRED");
   }
 };
+var mcpAccount = captureAccount;
 function mcpResource(apiBase) {
   return `${apiBase}/mcp`;
 }
@@ -4702,7 +4719,7 @@ function projectIdShape(value) {
 
 // src/project/list.ts
 var PROJECT_LIST_FILE = "project-list.json";
-var SOURCES = ["cli", "agy"];
+var SOURCES2 = ["cli", "agy"];
 var MAX_FILE_BYTES3 = 128 * 1024;
 var MAX_LISTED_IDS = 100;
 var MAX_IDS = MAX_LISTED_IDS;
@@ -4734,7 +4751,7 @@ function readStore3() {
     )) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
       const account = {};
-      for (const source of SOURCES) {
+      for (const source of SOURCES2) {
         const list = entry[source];
         if (validSource(list))
           account[source] = {
@@ -5545,6 +5562,44 @@ async function loginMcp(apiBase, options, settle2) {
   );
 }
 
+// src/project/choose.ts
+function accountDefault(projects) {
+  const marked = projects.filter((p) => p.default === true);
+  return marked.length === 1 ? marked[0] : void 0;
+}
+function chooseSelection(input) {
+  const { recorded, listing } = input;
+  const listed = recorded && recorded.tenantId === listing.tenant_id ? listing.projects.find((p) => p.project_id === recorded.projectId) : void 0;
+  const keepOrRename = (project) => project.name && recorded && project.name !== recorded.name ? { action: "write", project, source: recorded.source } : { action: "keep" };
+  if (recorded?.source === "explicit" && listed) return keepOrRename(listed);
+  const stale = recorded && !listed ? { stale: true } : {};
+  const fallen = recorded?.source === "account_default" && listed ? { defaultGone: true } : {};
+  const preferred = accountDefault(listing.projects);
+  if (preferred) {
+    if (recorded?.source === "account_default" && listed?.project_id === preferred.project_id)
+      return keepOrRename(listed);
+    return {
+      action: "write",
+      project: preferred,
+      source: "account_default",
+      notice: recorded?.source === "account_default" && listed ? "repointed" : "adopted",
+      ...stale
+    };
+  }
+  if (recorded?.source === "sole_project" && listed)
+    return keepOrRename(listed);
+  const only = listing.projects.length === 1 ? listing.projects[0] : void 0;
+  if (only)
+    return {
+      action: "write",
+      project: only,
+      source: "sole_project",
+      ...stale,
+      ...fallen
+    };
+  return recorded ? { action: "clear", ...stale, ...fallen } : { action: "none" };
+}
+
 // src/project/command.ts
 function parseProjectList(value) {
   const v = value;
@@ -5648,6 +5703,13 @@ function choose(base, projects, project, source) {
     );
   }
 }
+function capturing(base) {
+  const consent = readConsent();
+  return consent.kind === "ok" && consent.consent.enabled && consent.consent.apiBase === base;
+}
+function accountDefaultNotice(base, name) {
+  return `Using your Memroot account default project ${JSON.stringify(name)}${capturing(base) ? "; captures go there" : ""}.`;
+}
 function resolveSelection(base, projects) {
   try {
     refreshBindings(
@@ -5659,34 +5721,39 @@ function resolveSelection(base, projects) {
   } catch {
   }
   const recorded = readSelection(base, projects.principal_id);
-  const live = recorded && recorded.tenantId === projects.tenant_id && projects.projects.find((p) => p.project_id === recorded.projectId);
-  if (recorded && !live)
-    try {
-      clearSelection(base, projects.principal_id, recorded.projectId);
-    } catch {
-    }
-  if (recorded && live) {
-    if (live.name && live.name !== recorded.name)
-      return { selection: choose(base, projects, live, recorded.source) };
-    return { selection: recorded };
+  const choice = chooseSelection({ recorded, listing: projects });
+  const stale = recorded && "stale" in choice && choice.stale ? { stale: recorded } : {};
+  if (choice.action === "keep") return recorded ? { selection: recorded } : {};
+  if (choice.action === "none") return {};
+  let result;
+  try {
+    result = replaceSelectionIf(
+      base,
+      projects.principal_id,
+      recorded,
+      choice.action === "write" ? {
+        tenantId: projects.tenant_id,
+        projectId: choice.project.project_id,
+        name: label(choice.project),
+        source: choice.source
+      } : void 0
+    );
+  } catch {
+    if (choice.action === "clear") return stale;
+    throw new Error(
+      "PROJECT_SELECTION_FAILED: The selection could not be saved in ~/.memroot; check that directory and retry."
+    );
   }
-  if (projects.projects.length === 1)
-    return {
-      selection: choose(
-        base,
-        projects,
-        projects.projects[0],
-        "sole_project"
-      ),
-      ...recorded ? { stale: recorded } : {}
-    };
-  return recorded ? { stale: recorded } : {};
+  if (!result.changed)
+    return result.selection ? { selection: result.selection } : stale;
+  const notice = choice.action === "write" && choice.notice && result.selection ? { notice: accountDefaultNotice(base, result.selection.name) } : {};
+  return result.selection ? { selection: result.selection, ...stale, ...notice } : stale;
 }
 function choiceRequired(projects, stale) {
   const command = projectCommandPrefix();
   const names = projects.projects.map((p) => `"${label(p)}"`).join(", ") || "(none)";
   return new Error(
-    `${stale ? `PROJECT_SELECTION_INVALID: The selected project "${stale.name}" is no longer available to this account. ` : "PROJECT_CHOICE_REQUIRED: No project is selected on this computer. "}Choose one: ${command} use "<name>"; your projects: ${names}.${projects.projects.length === 0 ? ` Create one with ${command} create "<name>".` : ""}`
+    `${stale ? `PROJECT_SELECTION_INVALID: The selected project "${stale.name}" is no longer available to this account. ` : "PROJECT_CHOICE_REQUIRED: No project is selected on this computer. "}Choose one: ${command} use "<name>"; your projects: ${names}.${projects.projects.length === 0 ? ` Create one with ${command} create "<name>".` : ` ${CONSOLE_DEFAULT_HINT}`}`
   );
 }
 var COVERS = {
@@ -5750,7 +5817,9 @@ async function projectCommand(args, _bundledAgent, transport) {
       "no-browser": { type: "boolean" },
       "switch-account": { type: "boolean" },
       here: { type: "boolean" },
-      folder: { type: "string" }
+      folder: { type: "string" },
+      // `use --default`: follow the account default project again.
+      default: { type: "boolean" }
     }
   });
   if (parsed.positionals.length > 1)
@@ -5764,6 +5833,11 @@ async function projectCommand(args, _bundledAgent, transport) {
   const switchAccount = parsed.values["switch-account"] ?? false;
   if (target !== void 0 && action !== "use" && action !== "create")
     throw new Error("INVALID_ARGUMENT: This project command takes no name.");
+  const followDefault = parsed.values.default ?? false;
+  if (followDefault && (action !== "use" || target !== void 0 || parsed.values.here || parsed.values.folder !== void 0))
+    throw new Error(
+      "INVALID_ARGUMENT: --default applies to use alone (no name, --here or --folder)."
+    );
   const folderValue = action === "status" && parsed.values.folder?.trim() === "" ? void 0 : parsed.values.folder;
   if (parsed.values.here && folderValue !== void 0)
     throw new Error("INVALID_ARGUMENT: Pass --here or --folder, not both.");
@@ -5801,7 +5875,7 @@ async function projectCommand(args, _bundledAgent, transport) {
     );
     return;
   }
-  const userAgent = `memroot-cli/${"0.26.0"}`;
+  const userAgent = `memroot-cli/${"0.27.0"}`;
   const client = transport?.client(base) ?? new McpClient(base, new TokenBroker(base), userAgent);
   const fetchProjects = async (via = client) => {
     let projects2;
@@ -5859,7 +5933,8 @@ async function projectCommand(args, _bundledAgent, transport) {
       });
     if (!projects2) throw new Error("PROJECT_LOGIN_FAILED");
     if (!transport) remember(projects2);
-    const { selection } = resolveSelection(base, projects2);
+    const { selection, notice: notice2 } = resolveSelection(base, projects2);
+    if (notice2) console.log(notice2);
     console.log(
       selection ? `Project for this computer: ${JSON.stringify(selection.name)} (${selection.projectId}).` : `No project is selected on this computer yet. Choose one: ${command} use "<name>".`
     );
@@ -5870,10 +5945,13 @@ async function projectCommand(args, _bundledAgent, transport) {
       "INVALID_ARGUMENT: --no-browser applies only to project login."
     );
   if (folder !== void 0 && action !== "status") existingFolder(folder);
+  if (action === "status" && !transport && process.env.MEMROOT_CAPTURE_WORKER === "1" && !await readSecret(mcpAccount(base)).catch(() => void 0))
+    return;
   const projects = await listProjects();
   removeLegacySessionRecords();
   if (action === "list") {
     const selected2 = readSelection(base, projects.principal_id);
+    const preferred = accountDefault(projects.projects);
     try {
       refreshBindings(
         base,
@@ -5887,6 +5965,7 @@ async function projectCommand(args, _bundledAgent, transport) {
       JSON.stringify({
         ...projects,
         selected_project_id: selected2 && selected2.tenantId === projects.tenant_id ? selected2.projectId : null,
+        ...preferred ? { default_project_id: preferred.project_id } : {},
         bindings: readBindings(base, projects.principal_id).map((b) => ({
           ...bindingOutput(b),
           ...folderMissing(b.folder) ? { missing: true } : {}
@@ -5896,7 +5975,7 @@ async function projectCommand(args, _bundledAgent, transport) {
     return;
   }
   if (action === "status") {
-    const { selection, stale } = resolveSelection(base, projects);
+    const { selection, stale, notice: notice2 } = resolveSelection(base, projects);
     const found = bindingMatchFor(
       base,
       projects.principal_id,
@@ -5928,6 +6007,7 @@ async function projectCommand(args, _bundledAgent, transport) {
         } : null,
         scope: "computer",
         ...stale ? { stale: { project_id: stale.projectId, name: stale.name } } : {},
+        ...notice2 ? { notice: notice2 } : {},
         ...selection ? {} : { next: `${command} use "<name>"` }
       })
     );
@@ -5966,15 +6046,13 @@ async function projectCommand(args, _bundledAgent, transport) {
       );
     }
     releaseParkedCapture();
-    const consent = readConsent();
-    const capturing = consent.kind === "ok" && consent.consent.enabled && consent.consent.apiBase === base;
     console.log(
       JSON.stringify({
         project_id: binding.projectId,
         name: binding.name,
         scope: "folder",
         folder: binding.folder,
-        ...capturing ? {
+        ...capturing(base) ? {
           capture: "Session captures in this folder go to this Memroot project."
         } : {},
         covers: COVERS[place.covers],
@@ -5985,6 +6063,7 @@ async function projectCommand(args, _bundledAgent, transport) {
     );
   };
   let selected;
+  let notice;
   if (action === "create") {
     const name = (target ?? "").normalize("NFC").trim();
     if (!isConsoleProjectName(name))
@@ -6044,13 +6123,22 @@ async function projectCommand(args, _bundledAgent, transport) {
     }
     bind(project);
     return;
+  } else if (followDefault) {
+    const preferred = accountDefault(projects.projects);
+    if (!preferred)
+      throw new Error(
+        `PROJECT_DEFAULT_NOT_SET: No account default project is set. Set one on the Projects page of the Memroot console, or choose one here: ${command} use "<name>".`
+      );
+    selected = choose(base, projects, preferred, "account_default");
+    notice = accountDefaultNotice(base, selected.name);
   } else {
     const match2 = named();
     if (match2) selected = choose(base, projects, match2, "explicit");
     else {
-      const { selection, stale } = resolveSelection(base, projects);
-      if (!selection) throw choiceRequired(projects, stale);
-      selected = selection;
+      const resolved = resolveSelection(base, projects);
+      if (!resolved.selection) throw choiceRequired(projects, resolved.stale);
+      selected = resolved.selection;
+      notice = resolved.notice;
     }
   }
   if (!selected) throw new Error("PROJECT_SELECTION_FAILED");
@@ -6064,6 +6152,8 @@ async function projectCommand(args, _bundledAgent, transport) {
       project_id: selected.projectId,
       name: selected.name,
       scope: "computer",
+      ...selected.source === "account_default" ? { source: "account_default" } : {},
+      ...notice ? { notice } : {},
       ...keeps
     })
   );
@@ -30217,7 +30307,7 @@ function boundedFetch(endpoint, shutdown) {
 async function connectAgyMcp(apiBase, broker, signal2) {
   const endpoint = new URL(`${apiBase}/mcp`);
   const client = new Client(
-    { name: "Memroot Antigravity adapter", version: "0.26.0" },
+    { name: "Memroot Antigravity adapter", version: "0.27.0" },
     {
       capabilities: {},
       supportedProtocolVersions: ["2025-11-25"],
