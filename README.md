@@ -23,6 +23,8 @@ Setup detects your agents, previews the installation, registers this remote mark
 | Grok | Run `/mcps`, select `memroot`, and press `i` to authorize. |
 | Antigravity CLI | Run `npx memroot@latest agy login` in a terminal for its separate Memroot browser consent. Requires agy 1.4.12 or later. See [Antigravity CLI](#antigravity-cli). |
 
+Full guides, with a test, what the plugin does and its limits in each agent: [Claude Code](https://memroot.dev/docs/claude-code), [Codex](https://memroot.dev/docs/codex), [Grok](https://memroot.dev/docs/grok) and [Antigravity CLI](https://memroot.dev/docs/antigravity).
+
 > **Codex:** plugin support is a Codex feature and must be enabled. If `codex plugin list` fails or setup cannot find the plugin manager, run `codex features enable plugins` and restart Codex, then re-run `npx memroot@latest setup`.
 
 For a preview or a specific agent:
