@@ -1567,7 +1567,7 @@ function projectCommandPrefix() {
       return `node "${script}"`;
   } catch {
   }
-  return `npx -y memroot@${"0.27.0"} project`;
+  return `npx -y memroot@${"0.27.1"} project`;
 }
 function folderOption(folder) {
   return /["\\$`\r\n]/.test(folder) || folder.length > 1024 ? "--here" : `--folder "${folder}"`;
@@ -3858,6 +3858,9 @@ var import_valid = __toESM(require_valid(), 1);
 // ../../node_modules/.pnpm/smol-toml@1.9.1/node_modules/smol-toml/dist/stringify.js
 var HAS_WELLFORMED = !!"".isWellFormed;
 
+// src/agents/codex-app-server.ts
+var MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+
 // src/connection/credential-accounts.ts
 var CLI_CLIENT_ID = "memroot-cli";
 function restAccount(apiBase) {
@@ -4716,7 +4719,7 @@ var McpClient = class {
 };
 
 // src/capture/extract/run.ts
-var MAX_OUTPUT_BYTES = 256 * 1024;
+var MAX_OUTPUT_BYTES2 = 256 * 1024;
 var MAX_STDERR_BYTES = 8 * 1024;
 
 // src/capture/queue/ledger.ts
@@ -5893,7 +5896,7 @@ async function projectCommand(args, _bundledAgent, transport) {
     );
     return;
   }
-  const userAgent = `memroot-cli/${"0.27.0"}`;
+  const userAgent = `memroot-cli/${"0.27.1"}`;
   const client = transport?.client(base) ?? new McpClient(base, new TokenBroker(base), userAgent);
   const fetchProjects = async (via = client) => {
     let projects2;

@@ -714,7 +714,7 @@ var capture = consent.kind === "ok" ? {
 process.stdout.write(
   `${JSON.stringify({
     plugin: "memroot",
-    version: "0.27.0",
+    version: "0.27.1",
     agent,
     connection: "not_checked",
     capabilities: {

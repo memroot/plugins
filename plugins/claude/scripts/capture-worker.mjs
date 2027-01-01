@@ -27689,7 +27689,7 @@ async function main() {
       client: new McpClient(
         consent.consent.apiBase,
         broker,
-        `memroot-capture/${"0.27.0"}`
+        `memroot-capture/${"0.27.1"}`
       ),
       salt,
       redactor: createRedactor(salt),
